@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /dashboard
+Disallow: /admin
+Disallow: /staff
+Disallow: /wallet
+Disallow: /api/
+Sitemap: https://stampgrowth.com/sitemap.xml

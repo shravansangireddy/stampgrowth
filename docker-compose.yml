@@ -1,0 +1,50 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8099:80"
+    environment:
+      APP_NAME: LoyaltyStamp
+      APP_ENV: local
+      APP_DEBUG: "true"
+      APP_URL: http://localhost:8099
+      APP_KEY: docker-dev-key-change-me
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_DATABASE: loyaltystamp
+      DB_USERNAME: loyaltystamp
+      DB_PASSWORD: loyaltystamp
+      CRON_SECRET: docker-cron-secret
+    volumes:
+      - ./:/var/www/html
+    depends_on:
+      - db
+
+  db:
+    image: mysql:8.0
+    command: --default-authentication-plugin=mysql_native_password
+    environment:
+      MYSQL_DATABASE: loyaltystamp
+      MYSQL_USER: loyaltystamp
+      MYSQL_PASSWORD: loyaltystamp
+      MYSQL_ROOT_PASSWORD: root
+    ports:
+      - "3307:3306"
+    volumes:
+      - dbdata:/var/lib/mysql
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin
+    environment:
+      PMA_HOST: db
+      PMA_USER: root
+      PMA_PASSWORD: root
+    ports:
+      - "8081:80"
+    depends_on:
+      - db
+
+volumes:
+  dbdata:

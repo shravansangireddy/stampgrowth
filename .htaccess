@@ -1,0 +1,13 @@
+# If your host points the document root at the project root instead of /public,
+# this forwards everything into public/. Prefer pointing the docroot at public/.
+RewriteEngine On
+# Canonical domain: old/brand domains -> stampgrowth.com (all paths)
+RewriteCond %{HTTP_HOST} ^(www\.)?(rasasnap|getloyaltystamp)\.com$ [NC,OR]
+RewriteCond %{HTTP_HOST} ^www\.stampgrowth\.com$ [NC]
+RewriteRule ^(.*)$ https://stampgrowth.com/$1 [R=301,L]
+RewriteRule ^version\.json$ public/version.json [L]
+RewriteRule ^(.*)$ public/$1 [L]
+<FilesMatch "\.(env|sql|md|lock)$">
+  Require all denied
+</FilesMatch>
+Options -Indexes

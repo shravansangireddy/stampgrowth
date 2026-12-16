@@ -1,0 +1,14 @@
+RewriteEngine On
+RewriteCond %{HTTP_HOST} ^(www\.)?(rasasnap|getloyaltystamp)\.com$ [NC,OR]
+RewriteCond %{HTTP_HOST} ^www\.stampgrowth\.com$ [NC]
+RewriteRule ^(.*)$ https://stampgrowth.com/$1 [R=301,L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.php [QSA,L]
+<FilesMatch "\.(env|sql|md|lock)$">
+  Require all denied
+</FilesMatch>
+<Files "version.json">
+  Require all granted
+</Files>
+Options -Indexes

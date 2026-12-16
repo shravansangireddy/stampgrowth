@@ -1,0 +1,350 @@
+openapi: 3.0.3
+info:
+  title: LoyaltyStamp API
+  version: 1.0.0
+  description: |
+    REST API for PREMIUM businesses. Authenticate with a Bearer API key
+    (Dashboard -> API & webhooks). Rate limit: 120 requests/minute/key.
+    All resources are scoped to the API key's business (tenant isolation).
+servers:
+  - url: /api/v1
+    description: Current host
+security:
+  - bearerAuth: []
+paths:
+  /customers:
+    get:
+      summary: List customers
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: per_page
+          in: query
+          schema: { type: integer, default: 25, maximum: 100 }
+      responses:
+        '200':
+          description: Paginated customers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Customer' }
+                  meta: { $ref: '#/components/schemas/Pagination' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/PlanRequired' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    post:
+      summary: Create / enrol a customer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email]
+              properties:
+                name: { type: string, example: Alex Rivera }
+                email: { type: string, format: email, example: alex@example.com }
+                phone: { type: string, example: '704-555-0100' }
+                birthday: { type: string, format: date, example: '1990-06-15' }
+                consent: { type: boolean, example: true }
+      responses:
+        '201':
+          description: Customer created/enrolled (welcome bonus applied)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Customer' }
+        '422': { $ref: '#/components/responses/Validation' }
+  /customers/{id}:
+    get:
+      summary: Get a customer with cards and available rewards
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Customer detail
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Customer' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /stamps:
+    post:
+      summary: Add stamp(s) or points
+      description: Subject to program cooldown and daily cap (409 when rejected). A full card auto-issues a reward.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                customer_id: { type: integer, example: 1 }
+                email: { type: string, format: email, description: Alternative to customer_id }
+                quantity: { type: integer, default: 1, example: 1 }
+                amount: { type: number, description: Amount spent (points programs), example: 12.99 }
+                program_id: { type: integer, description: Defaults to the primary program }
+                location_id: { type: integer }
+                note: { type: string }
+      responses:
+        '201':
+          description: Stamp added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      stamp_id: { type: integer }
+                      card: { $ref: '#/components/schemas/Card' }
+                      rewards_issued:
+                        type: array
+                        items: { $ref: '#/components/schemas/Reward' }
+                      points: { type: integer }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Validation' }
+  /rewards:
+    get:
+      summary: List rewards
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [available, redeemed, expired] }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: per_page
+          in: query
+          schema: { type: integer, default: 25, maximum: 100 }
+      responses:
+        '200':
+          description: Rewards
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Reward' }
+                  meta: { $ref: '#/components/schemas/Pagination' }
+  /rewards/{id}/redeem:
+    post:
+      summary: Redeem a reward
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                location_id: { type: integer }
+      responses:
+        '200':
+          description: Redeemed reward
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Reward' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /programs:
+    get:
+      summary: List loyalty programs
+      responses:
+        '200':
+          description: Programs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Program' }
+  /webhooks:
+    get:
+      summary: List webhooks
+      responses:
+        '200':
+          description: Webhooks (secrets are not returned)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Webhook' }
+    post:
+      summary: Create a webhook
+      description: Events stamp.created and reward.redeemed are POSTed as JSON with an X-LoyaltyStamp-Signature HMAC header. Failures retry with exponential backoff.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, format: uri, example: https://pos.example.com/hooks/loyalty }
+                events:
+                  type: array
+                  items: { type: string, enum: [stamp.created, reward.redeemed] }
+      responses:
+        '201':
+          description: Webhook created (secret shown once)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Webhook' }
+  /webhooks/{id}/delete:
+    post:
+      summary: Delete a webhook
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      deleted: { type: boolean, example: true }
+        '404': { $ref: '#/components/responses/NotFound' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: API key created in Dashboard -> API & webhooks (PREMIUM). Stored hashed (SHA-256).
+  schemas:
+    Customer:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string, format: email }
+        phone: { type: string, nullable: true }
+        birthday: { type: string, format: date, nullable: true }
+        tags: { type: string, nullable: true }
+        total_visits: { type: integer }
+        joined_at: { type: string, format: date-time, nullable: true }
+        last_visit_at: { type: string, format: date-time, nullable: true }
+    Card:
+      type: object
+      properties:
+        id: { type: integer }
+        business_id: { type: integer }
+        customer_id: { type: integer }
+        program_id: { type: integer }
+        stamps_count: { type: integer }
+        points_balance: { type: integer }
+        visits_count: { type: integer }
+        tier: { type: string }
+        status: { type: string, enum: [active, completed, expired] }
+        expires_at: { type: string, format: date-time, nullable: true }
+    Reward:
+      type: object
+      properties:
+        id: { type: integer }
+        business_id: { type: integer }
+        customer_id: { type: integer }
+        code: { type: string, example: SCOOP0001 }
+        description: { type: string }
+        status: { type: string, enum: [available, redeemed, expired] }
+        expires_at: { type: string, format: date-time, nullable: true }
+        redeemed_at: { type: string, format: date-time, nullable: true }
+    Program:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        type: { type: string, enum: [stamp, points, tiers] }
+        stamps_required: { type: integer }
+        points_per_dollar: { type: number }
+        points_required: { type: integer }
+        reward_description: { type: string }
+        welcome_bonus: { type: integer }
+        birthday_reward: { type: string, nullable: true }
+    Webhook:
+      type: object
+      properties:
+        id: { type: integer }
+        url: { type: string, format: uri }
+        events: { type: string, example: stamp.created,reward.redeemed }
+        secret: { type: string, description: Only returned on creation }
+        is_active: { type: integer }
+    Pagination:
+      type: object
+      properties:
+        page: { type: integer }
+        per_page: { type: integer }
+        total: { type: integer }
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+  responses:
+    Unauthorized:
+      description: Missing/invalid API key
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    PlanRequired:
+      description: API access requires PREMIUM
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Not found (or belongs to another business)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Validation:
+      description: Validation error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: Rejected by loyalty rules (cooldown, daily cap, already redeemed)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: Rate limit exceeded (120/min/key)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
