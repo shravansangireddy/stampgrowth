@@ -122,7 +122,7 @@ class FeatureCatalog
                 'id' => 'billing', 'label' => 'Billing & plans', 'icon' => '💳',
                 'blurb' => 'Simple pricing, real trials, no surprises.',
                 'features' => [
-                    $f('🅿️', 'PayPal by default', 'Customers approve on PayPal; connect your PayPal Business account to take live payments.', null, true),
+                    $f('💳', 'Secure card payments via Stripe', 'Stripe Checkout collects the card at signup — $0 today, charged only after the trial.', null, true),
                     $f('🆓', '14-day trial, $0 today', 'Payment connected at signup, charged only after the trial ends — cancel before then and pay nothing.', null, true),
                     $f('📅', 'Monthly / quarterly / yearly', 'Quarterly saves 10%, yearly gives 2 months free.'),
                     $f('🎟️', 'Coupons & founding pricing', 'Percentage coupons including the limited FOUNDING40 founding offer.'),
@@ -131,7 +131,9 @@ class FeatureCatalog
                     $f('🕊️', '7-day grace period', 'Failed payment gets 7 days grace before read-only mode — no sudden lockout.'),
                     $f('🚦', 'Plan limits enforced', 'Locations, sellers and features checked server-side with friendly upgrade prompts.'),
                     $f('🔁', 'Upgrade / downgrade / cancel', 'Plan changes and cancellation from billing; cancel in trial means never charged.'),
-                    $f('💳', 'Stripe optional', 'Prefer cards via Stripe Checkout? Connect Stripe keys as the payment provider instead.'),
+                    PayPalService::isConfigured()
+                        ? $f('🅿️', 'PayPal available', 'Prefer PayPal? Approve your subscription on PayPal instead of card.')
+                        : $f('🧾', 'Stripe billing portal', 'Update your card, download invoices and manage your subscription in Stripe\'s secure portal.'),
                 ],
             ],
             [

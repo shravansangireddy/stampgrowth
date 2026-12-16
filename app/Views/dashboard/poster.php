@@ -6,7 +6,7 @@ $frame = 'border:' . e($qr['style_def']['border']) . ';border-radius:' . e($qr['
 ?><!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title><?= e($title) ?> — <?= e($business['name']) ?></title>
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<link href="/assets/css/app.css?v=20261215b" rel="stylesheet">
+<link href="/assets/css/app.css?v=20261216a" rel="stylesheet">
 <style>@media print { .no-print { display:none !important; } body { background:#fff !important; } }</style>
 </head><body class="bg-light">
 <div class="container py-4 text-center" style="max-width:640px">

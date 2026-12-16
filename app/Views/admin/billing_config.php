@@ -33,7 +33,7 @@ Secrets live in <code>.env</code> and are never shown here.</p>
   <div class="alert alert-warning mb-0">⚠️ <strong>Setup incomplete.</strong> Missing:
     <?php foreach ($status['missing'] as $name): ?><code><?= e($name) ?></code> <?php endforeach; ?>
     <br>Until <code>PAYPAL_CLIENT_ID</code> + <code>PAYPAL_CLIENT_SECRET</code> are set in <code>.env</code>,
-    checkout shows “PayPal checkout is being connected — please contact support”.
+    the PayPal option stays hidden and copy reads Stripe-only (build 20261216a).
     Get credentials at <strong>developer.paypal.com → Apps &amp; Credentials → Live → Create App</strong>
     (use the <?= e($status['merchant_email']) ?> account), create the webhook above with the listed
     events, then add all values to <code>.env</code> and purge cache.</div>

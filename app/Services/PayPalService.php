@@ -89,6 +89,25 @@ class PayPalService
         return (bool)Env::get('PAYPAL_CLIENT_ID') && (bool)Env::get('PAYPAL_CLIENT_SECRET');
     }
 
+    /**
+     * Public payment copy (build 20261216a): Stripe-only wording until
+     * PayPal Live credentials are configured, so visitors are never
+     * promised a PayPal option checkout cannot offer. Once PayPal is
+     * configured the wording expands automatically — no copy edit needed.
+     */
+    public static function paymentWording(): string
+    {
+        return self::isConfigured()
+            ? 'Secure card payment via Stripe or PayPal'
+            : 'Secure card payment via Stripe';
+    }
+
+    /** Provider names for legal/feature copy, same conditional rule. */
+    public static function providerWording(): string
+    {
+        return self::isConfigured() ? 'Stripe or PayPal' : 'Stripe';
+    }
+
     /** Names of env vars still missing for live PayPal checkout. */
     public static function missingConfig(): array
     {

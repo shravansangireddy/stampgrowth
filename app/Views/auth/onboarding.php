@@ -94,7 +94,7 @@
     extended by 30 days to <strong><?= (int)($trialDays ?? 44) ?> days</strong>.
     First charge <?= e($trialEndDate) ?>.</div>
     <?php endif; ?>
-    <p class="text-muted">Card via Stripe<?= !empty($paypalConfigured) ? ' or PayPal' : '' ?> activates your <strong><?= (int)($trialDays ?? 14) ?>-day free trial</strong>.
+    <p class="text-muted"><?= e(\App\Services\PayPalService::paymentWording()) ?> activates your <strong><?= (int)($trialDays ?? 14) ?>-day free trial</strong>.
     <strong>You won't be charged until <?= e($trialEndDate) ?>.</strong>
     Cancel anytime before then and you will not be charged.</p>
     <div class="border rounded p-3 mb-3">
@@ -150,7 +150,7 @@
     <div class="alert alert-success">🎉 <strong>Referral bonus: 1 month free</strong> — your trial is
     extended by 30 days (<?= (int)($trialDays ?? 44) ?> days total). First charge <?= e($trialEndDate) ?>.</div>
     <?php endif; ?>
-    <p class="text-muted">Every plan starts with a <strong><?= (int)($trialDays ?? 14) ?>-day free trial</strong>. Card via Stripe<?= !empty($paypalConfigured) ? ' or PayPal' : '' ?> is connected
+    <p class="text-muted">Every plan starts with a <strong><?= (int)($trialDays ?? 14) ?>-day free trial</strong>. <?= e(\App\Services\PayPalService::paymentWording()) ?> is connected
     next, but <strong>you are charged only after the trial completes</strong> — cancel anytime
     before then and you pay nothing.</p>
     <div class="row g-3 mb-3">

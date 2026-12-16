@@ -223,7 +223,7 @@
     </div>
   </div>
 </section>
-<script src="/assets/js/ux-demo.js?v=20261215b" defer></script>
+<script src="/assets/js/ux-demo.js?v=20261216a" defer></script>
 
 <section class="bg-light py-5">
   <div class="container">

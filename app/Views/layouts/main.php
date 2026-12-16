@@ -24,7 +24,7 @@ $appName = Env::get('APP_NAME', 'StampGrowth');
 <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<link href="/assets/css/app.css?v=20261215b" rel="stylesheet">
+<link href="/assets/css/app.css?v=20261216a" rel="stylesheet">
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"<?= e($appName) ?>","applicationCategory":"BusinessApplication","operatingSystem":"Web","offers":{"@type":"Offer","price":"9.99","priceCurrency":"USD"},"description":"Digital stamp/loyalty card platform for small businesses. No app download for customers."}
 </script>
@@ -80,7 +80,7 @@ $appName = Env::get('APP_NAME', 'StampGrowth');
         <a class="ls-footer-brand" href="/" aria-label="<?= e($appName) ?> home"><span class="ls-footer-logo-plate"><img src="/assets/brand/stampgrowth-logo.png" alt="<?= e($appName) ?>" class="brand-logo-footer" width="180" height="60"></span><span class="visually-hidden"><?= e($appName) ?></span></a>
         <p class="ls-footer-tagline">Digital stamp cards for small businesses.<br>No app download — customers collect stamps<br>from their phone wallet.</p>
         <a class="btn btn-primary btn-sm" href="/signup" data-ga-event="signup_start" data-ga-location="footer">Start free trial</a>
-        <div class="ls-footer-note">14 days free · Card via Stripe or PayPal ·<br>charged only after your trial ends</div>
+        <div class="ls-footer-note">14 days free · <?= e(\App\Services\PayPalService::paymentWording()) ?> ·<br>charged only after your trial ends</div>
       </div>
       <div class="col-lg-2 col-md-4 col-6">
         <h2 class="h6 ls-footer-heading">Product</h2>
@@ -124,6 +124,6 @@ $appName = Env::get('APP_NAME', 'StampGrowth');
   </div>
 </footer>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-<script src="/assets/js/app.js?v=20261215b"></script>
+<script src="/assets/js/app.js?v=20261216a"></script>
 </body>
 </html>

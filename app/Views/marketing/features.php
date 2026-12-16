@@ -85,7 +85,7 @@ $totalFeatures = \App\Services\FeatureCatalog::totalCount();
     </table>
     </div>
     <p class="text-center text-muted small mb-0">Wallet passes need your Apple/Google developer accounts connected for live signing;
-    live payments run through Stripe (card) or PayPal when configured. Everything else works from day one.
+    live payments run through <?= e(\App\Services\PayPalService::providerWording()) ?>. Everything else works from day one.
     See how <a href="/google-maps">Google Maps positioning</a> works — no ranking guarantees, just more genuine reviews.</p>
   </div>
 </section>

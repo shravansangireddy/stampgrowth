@@ -11,7 +11,7 @@ Cancel anytime before then and you will not be charged.</div>
 <?php if ($hasCard): ?>
 <p class="text-muted">Current payment method:
 <?php if (($subscription['payment_provider'] ?? '') === 'demo'): ?>
-<strong>Legacy demo</strong> — connect a card via Stripe<?= !empty($paypalConfigured) ? ' or PayPal' : '' ?> below to move to live billing.
+<strong>Legacy demo</strong> — connect your card (<?= e(\App\Services\PayPalService::paymentWording()) ?>) below to move to live billing.
 <?php elseif (($subscription['payment_provider'] ?? '') === 'paypal'): ?>
 <strong>PayPal</strong> subscription <code><?= e($subscription['paypal_subscription_id'] ?? '') ?></code>
 (<?= e($subscription['paypal_status'] ?? '') ?>) —

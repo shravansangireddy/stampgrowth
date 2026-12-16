@@ -1,6 +1,6 @@
 <section class="container py-5">
   <h1 class="text-center fw-bold">Simple pricing</h1>
-  <p class="text-center text-muted lead">14-day free trial on every plan. Card via Stripe or PayPal connected at signup, <strong>charged only after your trial ends</strong> — cancel anytime before then and pay nothing.<br>
+  <p class="text-center text-muted lead">14-day free trial on every plan. <?= e(\App\Services\PayPalService::paymentWording()) ?> connected at signup, <strong>charged only after your trial ends</strong> — cancel anytime before then and pay nothing.<br>
   Upgrade, downgrade or cancel anytime — changes take effect next billing cycle.</p>
 
   <?php if (!empty($founding)): ?>

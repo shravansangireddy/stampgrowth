@@ -3,7 +3,7 @@
   <?php
   $faqs = [
     ['Do my customers need to download an app?', 'No. Their loyalty card lives in their mobile browser as an installable web app (PWA). They scan your counter QR, join in seconds, and can add the card to their home screen.'],
-    ['How does the 14-day free trial work?', 'Pick any plan and connect a card via Stripe (or PayPal) to start — you get full access for 14 days and are charged only when the trial completes. Cancel anytime before the trial ends and you are never charged. We email you before the first charge.'],
+    ['How does the 14-day free trial work?', 'Pick any plan and connect your card via ' . \App\Services\PayPalService::providerWording() . ' to start — you get full access for 14 days and are charged only when the trial completes. Cancel anytime before the trial ends and you are never charged. We email you before the first charge.'],
     ['How do customers collect stamps?', 'Three ways: staff scan the customer\'s rotating QR code, the customer scans the counter QR and a staff member confirms with a PIN, or staff search by phone number. All three are anti-fraud protected with signed tokens, cooldowns and daily caps.'],
     ['Can I upgrade or downgrade my plan?', 'Yes, anytime from Billing. Upgrades apply right away; downgrades and cancellations take effect at the next billing cycle, so you keep what you paid for.'],
     ['What happens if a payment fails?', 'You get a 7-day grace period with full access while your payment provider retries. After that the account becomes read-only (customers keep their cards) until billing is updated.'],

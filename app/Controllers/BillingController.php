@@ -109,7 +109,7 @@ class BillingController
         }
         // Default: PayPal.
         if (!PayPalService::isConfigured()) {
-            flash('warning', 'PayPal checkout is being connected — please contact support to start your subscription.');
+            flash('warning', 'That checkout option is not available right now — please pay by card via Stripe.');
             redirect('/dashboard/billing');
         }
         $_SESSION['paypal_checkout'] = [
@@ -244,7 +244,7 @@ class BillingController
             redirect('/dashboard/billing');
         }
         if (!PayPalService::isConfigured()) {
-            flash('warning', 'PayPal checkout is being connected — please contact support to add a payment method.');
+            flash('warning', 'That checkout option is not available right now — please add a card via Stripe.');
             redirect('/dashboard/billing/payment-method');
         }
         $plan = DB::one('SELECT * FROM plans WHERE id=?', [(int)$sub['plan_id']]);

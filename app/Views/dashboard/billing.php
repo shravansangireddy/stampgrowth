@@ -12,17 +12,16 @@ One month is applied automatically at each renewal as a $0 invoice.
 <a href="/dashboard/referrals">Bonus tracking</a></div>
 <?php endif; ?>
 <?php if (empty($paypalConfigured) && empty($stripeConfigured)): ?>
-<div class="alert alert-info">💙 <strong>PayPal checkout is being connected.</strong> Payments go to our
-PayPal merchant account (<?= e($paypalMerchantEmail) ?>) — please contact support to start or change
+<div class="alert alert-info">💳 <strong>Checkout is being connected.</strong> Please contact support to start or change
 your subscription.</div>
 <?php endif; ?>
 <?php if (($subscription['payment_provider'] ?? '') === 'demo'): ?>
-<div class="alert alert-secondary">This subscription is a <strong>legacy demo</strong> row from before PayPal
+<div class="alert alert-secondary">This subscription is a <strong>legacy demo</strong> row from before live billing
 billing. Choose a plan below to move to live billing.</div>
 <?php endif; ?>
 <?php if (!empty($needsCard)): ?>
 <div class="alert alert-warning">💳 <strong>Add a payment method to keep your trial running.</strong>
-Your trial ends <?= e(date('M j, Y', strtotime($subscription['trial_ends_at']))) ?> — add a card via Stripe<?= !empty($paypalConfigured) ? ' or PayPal' : '' ?> now
+Your trial ends <?= e(date('M j, Y', strtotime($subscription['trial_ends_at']))) ?> — add your card — <?= e(\App\Services\PayPalService::paymentWording()) ?> — now
 and we charge <strong><?= e(money($trialChargeAmount ?? 0)) ?></strong> only when the trial ends.
 Cancel anytime before then and you will not be charged.
 <a class="btn btn-sm btn-primary ms-2" href="/dashboard/billing/payment-method">Add payment method</a></div>
@@ -72,7 +71,7 @@ charged only when the trial ends; cancel anytime before then and you pay nothing
         (<?= e($subscription['billing_interval']) ?>).</div>
       <?php endif; ?>
       <?php elseif (($subscription['payment_provider'] ?? '') === 'demo'): ?>
-      <div class="fs-5 text-muted">Legacy demo subscription — connect card via Stripe<?= !empty($paypalConfigured) ? ' or PayPal' : '' ?> below to move to live billing.</div>
+      <div class="fs-5 text-muted">Legacy demo subscription — connect your card (<?= e(\App\Services\PayPalService::paymentWording()) ?>) below to move to live billing.</div>
       <?php elseif (!empty($hasCard)): ?>
       <div class="fs-5">💳 <?= e($subscription['card_brand'] ?? $paymentMethod['brand'] ?? 'Card') ?>
         •••• <?= e($subscription['card_last4'] ?? $paymentMethod['last4'] ?? '') ?>

@@ -2,7 +2,7 @@
   <h1 class="fw-bold">Privacy Policy</h1>
   <p class="text-muted">Last updated: <?= date('F j, Y') ?></p>
   <h2 class="h5 mt-4">What we collect</h2>
-  <p>Business accounts: name, email, business details and billing information (processed by Stripe or PayPal — we never store card numbers). Customers: name, email, phone, optional birthday, stamp/reward history, and notification preferences. Technical logs include IP address and device for fraud prevention and audit.</p>
+  <p>Business accounts: name, email, business details and billing information (processed by <?= e(\App\Services\PayPalService::providerWording()) ?> — we never store card numbers). Customers: name, email, phone, optional birthday, stamp/reward history, and notification preferences. Technical logs include IP address and device for fraud prevention and audit.</p>
   <h2 class="h5 mt-4">How we use it</h2>
   <p>To operate loyalty programs, send stamp/reward/expiry notifications and campaigns you consented to, prevent fraud, provide statistics to the business you joined, and improve the service.</p>
   <h2 class="h5 mt-4">Analytics</h2>
@@ -12,7 +12,7 @@
   <h2 class="h5 mt-4">Your rights (GDPR/CCPA)</h2>
   <p>From your wallet you can export all of your data as JSON or permanently delete your account and data. Businesses can export their customer list on GROWTH and PREMIUM plans.</p>
   <h2 class="h5 mt-4">Sharing</h2>
-  <p>We share data only with processors needed to run the service (Stripe/PayPal for payments, your configured email provider, push notification services) and when required by law. We never sell personal data.</p>
+  <p>We share data only with processors needed to run the service (<?= e(\App\Services\PayPalService::providerWording()) ?> for payments, your configured email provider, push notification services) and when required by law. We never sell personal data.</p>
   <h2 class="h5 mt-4">Security</h2>
   <p>Passwords are hashed with Argon2id, sessions use HttpOnly/SameSite cookies, QR tokens are HMAC-signed with 60-second expiry, and every tenant's data is isolated by business. Optional TOTP two-factor authentication is available for owners and admins.</p>
   <h2 class="h5 mt-4">Contact</h2>

@@ -426,6 +426,14 @@ check('admin status shows merchant + webhook URL, no secrets',
     && !isset($status['client_secret']) && $status['configured'] === false);
 check('webhook verification refuses when not configured',
     PayPalService::verifyWebhook([], ['id' => 'WH-1']) === false);
+check('unconfigured PayPal = Stripe-only public copy (20261216a)',
+    PayPalService::paymentWording() === 'Secure card payment via Stripe'
+    && PayPalService::providerWording() === 'Stripe');
+$setEnv('PAYPAL_CLIENT_ID', 'test-client'); $setEnv('PAYPAL_CLIENT_SECRET', 'test-secret');
+check('configured PayPal = copy expands to Stripe or PayPal',
+    PayPalService::paymentWording() === 'Secure card payment via Stripe or PayPal'
+    && PayPalService::providerWording() === 'Stripe or PayPal');
+$setEnv('PAYPAL_CLIENT_ID', null); $setEnv('PAYPAL_CLIENT_SECRET', null);
 
 // Plan payload: $0 14-day TRIAL cycle, then REGULAR forever.
 $ppPlan = ['id' => 2, 'name' => 'GROWTH', 'price_monthly' => 29.99,
