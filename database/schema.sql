@@ -467,6 +467,8 @@ CREATE TABLE IF NOT EXISTS email_queue (
   related_type VARCHAR(60) NULL,
   related_id INT UNSIGNED NULL,
   list_unsubscribe VARCHAR(500) NULL,
+  reply_to_email VARCHAR(190) NULL,
+  reply_to_name VARCHAR(120) NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_email_due (status, send_after)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

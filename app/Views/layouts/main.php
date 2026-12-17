@@ -24,7 +24,7 @@ $appName = Env::get('APP_NAME', 'StampGrowth');
 <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<link href="/assets/css/app.css?v=20261216a" rel="stylesheet">
+<link href="/assets/css/app.css?v=20261216b" rel="stylesheet">
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"<?= e($appName) ?>","applicationCategory":"BusinessApplication","operatingSystem":"Web","offers":{"@type":"Offer","price":"9.99","priceCurrency":"USD"},"description":"Digital stamp/loyalty card platform for small businesses. No app download for customers."}
 </script>
@@ -124,6 +124,6 @@ $appName = Env::get('APP_NAME', 'StampGrowth');
   </div>
 </footer>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-<script src="/assets/js/app.js?v=20261216a"></script>
+<script src="/assets/js/app.js?v=20261216b"></script>
 </body>
 </html>

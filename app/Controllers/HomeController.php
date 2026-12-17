@@ -148,11 +148,22 @@ class HomeController
             'name' => $name, 'email' => $email, 'source' => 'contact_form', 'status' => 'lead',
             'notes' => ($subject ? $subject . ': ' : '') . $message,
         ]);
-        MailService::queue(
-            (string)Env::get('CONTACT_EMAIL', 'hello@loyaltystamp.test'),
-            'Contact form: ' . ($subject ?: 'New message'),
-            MailService::wrap('<p><strong>' . e($name) . '</strong> (' . e($email) . ') wrote:</p><p>' . nl2br(e($message)) . '</p>')
-        );
+        $admin = trim((string)Env::get('CONTACT_EMAIL', ''));
+        if (!filter_var($admin, FILTER_VALIDATE_EMAIL)) $admin = 'stampgrowth@gmail.com';
+        $subj = $subject ?: 'New message';
+        // Admin copy: Reply-To is the submitter so Reply goes to them, not to us.
+        MailService::queue($admin, 'Contact form: ' . $subj,
+            MailService::wrap('<p><strong>' . e($name) . '</strong> (' . e($email) . ') wrote:</p><p>' . nl2br(e($message)) . '</p>'),
+            'StampGrowth', 'contact', null, null, null, $email, $name);
+        // Submitter confirmation copy (previously missing — a test submitted
+        // as stampgrowth@gmail.com therefore never arrived there).
+        if (strcasecmp($email, $admin) !== 0) {
+            MailService::queue($email, 'We received your message — StampGrowth',
+                MailService::wrap('<p>Hi ' . e($name) . ',</p><p>Thanks for contacting StampGrowth. We received your message'
+                    . ($subject ? ' about &ldquo;' . e($subject) . '&rdquo;' : '')
+                    . ' and usually reply within one business day.</p><p>Your message:</p><blockquote>' . nl2br(e($message)) . '</blockquote>'),
+                $name, 'contact', null, null, null, $admin, 'StampGrowth');
+        }
         flash('success', 'Thanks! Your message has been sent — we usually reply within one business day.');
         redirect('/contact');
     }

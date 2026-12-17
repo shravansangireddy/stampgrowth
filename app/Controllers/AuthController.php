@@ -182,7 +182,7 @@ class AuthController
                 'name' => e($user['name']),
                 'reset_url' => app_url('reset-password?token=' . $token . '&email=' . urlencode($email)),
             ]);
-            MailService::queue($email, $subject, $body, $user['name']);
+            MailService::queueAndSend($email, $subject, $body, $user['name'], 'password_reset');
             if (is_demo_mode()) {
                 flash('info', 'Demo mode reset link: ' . app_url('reset-password?token=' . $token . '&email=' . urlencode($email)));
             }
@@ -248,7 +248,7 @@ class AuthController
             'code' => $code,
             'magic_url' => app_url('customer/magic?token=' . $magic . '&email=' . urlencode($email)),
         ]);
-        MailService::queue($email, $subject, $body);
+        MailService::queueAndSend($email, $subject, $body, '', 'otp');
         $_SESSION['otp_email'] = $email;
         if (is_demo_mode()) {
             flash('info', "Demo mode: your one-time code is $code (also queued by email). Magic link: " . app_url('customer/magic?token=' . $magic . '&email=' . urlencode($email)));
