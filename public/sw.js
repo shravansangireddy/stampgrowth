@@ -1,6 +1,6 @@
 // LoyaltyStamp service worker: offline shell + web-push notifications.
-const CACHE = 'loyaltystamp-v2';
-const SHELL = ['/wallet', '/assets/css/app.css', '/assets/js/app.js', '/assets/icon.svg', '/manifest.json'];
+const CACHE = 'stampgrowth-v3';
+const SHELL = ['/wallet', '/assets/css/app.css', '/assets/js/app.js', '/assets/icon-192.png', '/manifest.json'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -16,6 +16,8 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.pathname.startsWith('/api/')) return;
+  // Live per-customer JSON must never come from (or land in) the cache.
+  if (['/wallet/notifications.json', '/wallet/qr-token', '/wallet/nearby'].includes(url.pathname)) return;
   event.respondWith(
     fetch(event.request)
       .then((response) => {
@@ -32,20 +34,20 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('push', (event) => {
   // Lock-screen notification: title/body/icon/badge/vibrate/tag + deep link.
   let payload = {
-    title: 'LoyaltyStamp',
+    title: 'StampGrowth',
     body: 'You have a new loyalty update.',
-    icon: '/assets/icon.svg',
-    badge: '/assets/icon.svg',
+    icon: '/assets/icon-192.png',
+    badge: '/assets/icon-192.png',
     vibrate: [200, 100, 200],
-    tag: 'loyaltystamp',
+    tag: 'stampgrowth',
     data: { url: '/wallet' }
   };
   const show = () => self.registration.showNotification(payload.title, {
     body: payload.body,
-    icon: payload.icon || '/assets/icon.svg',
-    badge: payload.badge || '/assets/icon.svg',
+    icon: payload.icon || '/assets/icon-192.png',
+    badge: payload.badge || '/assets/icon-192.png',
     vibrate: payload.vibrate || [200, 100, 200],
-    tag: payload.tag || 'loyaltystamp',
+    tag: payload.tag || 'stampgrowth',
     renotify: true,
     data: { url: (payload.data && payload.data.url) || payload.url || '/wallet' }
   });

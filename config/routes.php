@@ -13,6 +13,7 @@ use App\Controllers\GrowthController;
 use App\Controllers\AdminGrowthController;
 use App\Controllers\DesignerController;
 use App\Controllers\MyStoresController;
+use App\Controllers\McpController;
 use App\Controllers\WinbackController;
 
 $router = new Router();
@@ -30,6 +31,9 @@ $router->get('/terms', [HomeController::class, 'terms']);
 $router->get('/privacy', [HomeController::class, 'privacy']);
 $router->get('/sitemap.xml', [HomeController::class, 'sitemap']);
 $router->get('/api-docs', [HomeController::class, 'apiDocs']);
+$router->get('/mcp-docs', [HomeController::class, 'mcpDocs']);
+$router->get('/compare', [HomeController::class, 'compareIndex']);
+$router->get('/compare/{slug}', [HomeController::class, 'compare']);
 
 // Auth
 $router->get('/login', [AuthController::class, 'loginForm']);
@@ -48,6 +52,7 @@ $router->get('/customer/login', [AuthController::class, 'customerLoginForm']);
 $router->post('/customer/login', [AuthController::class, 'sendOtp']);
 $router->get('/customer/login/verify', [AuthController::class, 'verifyOtpForm']);
 $router->post('/customer/login/verify', [AuthController::class, 'verifyOtp']);
+$router->post('/customer/login/resend', [AuthController::class, 'sendOtp']);
 $router->get('/customer/magic', [AuthController::class, 'magicLink']);
 
 // Onboarding wizard
@@ -79,6 +84,7 @@ $router->post('/dashboard/programs/{id}/delete', [DashboardController::class, 'p
 $router->get('/dashboard/customers', [DashboardController::class, 'customers']);
 $router->post('/dashboard/customers/{id}', [DashboardController::class, 'customerSave']);
 $router->post('/dashboard/customers/{id}/adjust', [DashboardController::class, 'customerAdjust']);
+$router->post('/dashboard/customers/{id}/notify', [DashboardController::class, 'customerNotify']);
 $router->post('/dashboard/stamps/{id}/undo', [DashboardController::class, 'undoStamp']);
 $router->get('/dashboard/rewards', [DashboardController::class, 'rewards']);
 $router->post('/dashboard/rewards/{id}/redeem', [DashboardController::class, 'rewardRedeem']);
@@ -141,6 +147,8 @@ $router->get('/wallet', [CustomerController::class, 'wallet']);
 $router->get('/wallet/qr-token', [CustomerController::class, 'qrToken']);
 $router->get('/collect', [CustomerController::class, 'collect']);
 $router->post('/wallet/push-subscribe', [CustomerController::class, 'pushSubscribe']);
+$router->post('/wallet/push-test', [CustomerController::class, 'pushTest']);
+$router->post('/wallet/notifications-consent', [CustomerController::class, 'notificationsConsent']);
 $router->get('/wallet/notifications.json', [CustomerController::class, 'notificationsJson']);
 $router->get('/wallet/nearby', [CustomerController::class, 'nearby']);
 $router->get('/unsubscribe/{token}', [CustomerController::class, 'unsubscribe']);
@@ -178,6 +186,11 @@ $router->get('/admin/settings', [AdminController::class, 'settings']);
 $router->post('/admin/settings', [AdminController::class, 'settingsSave']);
 $router->get('/admin/logs', [AdminController::class, 'logs']);
 $router->get('/admin/contact-messages', [AdminController::class, 'contactMessages']);
+
+// MCP server (Phase 1 read-only analytics, PREMIUM Bearer key)
+$router->post('/mcp', [McpController::class, 'handle']);
+$router->get('/mcp', [McpController::class, 'methodNotAllowed']);
+$router->get('/mcp/health', [McpController::class, 'health']);
 
 // REST API v1
 $router->get('/api/v1/customers', [ApiController::class, 'customers']);

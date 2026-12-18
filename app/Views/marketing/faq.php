@@ -8,13 +8,14 @@
     ['Can I upgrade or downgrade my plan?', 'Yes, anytime from Billing. Upgrades apply right away; downgrades and cancellations take effect at the next billing cycle, so you keep what you paid for.'],
     ['What happens if a payment fails?', 'You get a 7-day grace period with full access while your payment provider retries. After that the account becomes read-only (customers keep their cards) until billing is updated.'],
     ['Can I run points or tiers instead of stamps?', 'Yes. Programs can be stamp cards (10 stamps = free item), points per dollar spent, or visit-based tiers (Bronze → Platinum), each with welcome bonuses and birthday rewards.'],
-    ['How many locations and staff can I have?', 'LITE includes 1 location and 3 sellers, GROWTH 3 locations and 10 sellers, PREMIUM unlimited locations and employees.'],
+    ['How many locations and staff can I have?', 'LITE includes 1 location and 3 staff profiles, GROWTH 3 locations and 10, PREMIUM unlimited locations and employees. The owner never counts toward the staff limit.'],
     ['Is my customer data private?', 'Yes. Each business only sees its own customers. Customers consent to notifications, can unsubscribe anytime, and can export or delete their data (GDPR/CCPA).'],
     ['Do you have an API?', 'PREMIUM includes a REST API (customers, stamps, rewards, programs) with hashed API keys, rate limiting and webhooks for stamp.created and reward.redeemed.'],
     ['How does the referral bonus work?', 'Refer a business from Dashboard → Referrals: they get 1 month free (their 14-day trial is extended by 30 days), and you get 6 months free after they make their first package payment. Free months apply automatically, one at each renewal as a $0 invoice, and expire 24 months after earning. One bonus per referred business; if their first payment is cancelled or refunded within 30 days, unapplied months are revoked.'],
     ['How do I cancel?', 'From Billing → Cancel. Your plan stays active until the end of the current billing period, then stops. No cancellation fees, and you can export your customer list first (GROWTH+).'],
   ];
   ?>
+  <script type="application/ld+json"><?= json_encode(['@context'=>'https://schema.org','@type'=>'FAQPage','mainEntity'=>array_map(fn($f)=>['@type'=>'Question','name'=>$f[0],'acceptedAnswer'=>['@type'=>'Answer','text'=>$f[1]]], $faqs)], JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_HEX_TAG) ?></script>
   <div class="accordion" id="faqAccordion">
     <?php foreach ($faqs as $i => [$q, $a]): ?>
     <div class="accordion-item">

@@ -4,5 +4,11 @@ Disallow: /dashboard
 Disallow: /admin
 Disallow: /staff
 Disallow: /wallet
+Disallow: /onboarding
+Disallow: /my-stores
 Disallow: /api/
+Disallow: /webhooks/
+Disallow: /customer/magic
+Disallow: /reset-password
+
 Sitemap: https://stampgrowth.com/sitemap.xml

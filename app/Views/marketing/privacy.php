@@ -12,7 +12,7 @@
   <h2 class="h5 mt-4">Your rights (GDPR/CCPA)</h2>
   <p>From your wallet you can export all of your data as JSON or permanently delete your account and data. Businesses can export their customer list on GROWTH and PREMIUM plans.</p>
   <h2 class="h5 mt-4">Sharing</h2>
-  <p>We share data only with processors needed to run the service (<?= e(\App\Services\PayPalService::providerWording()) ?> for payments, your configured email provider, push notification services) and when required by law. We never sell personal data.</p>
+  <p>We share data only with processors needed to run the service (<?= e(\App\Services\PayPalService::providerWording()) ?> for payments, your configured email provider, push notification services) and when required by law. If a business owner connects an AI assistant (such as Claude or Muse) to their own shop through our read-only MCP server, that assistant receives the shop's loyalty analytics; customer emails and phone numbers stay masked unless the owner deliberately grants that scope, and the assistant cannot change any data. We never sell personal data.</p>
   <h2 class="h5 mt-4">Security</h2>
   <p>Passwords are hashed with Argon2id, sessions use HttpOnly/SameSite cookies, QR tokens are HMAC-signed with 60-second expiry, and every tenant's data is isolated by business. Optional TOTP two-factor authentication is available for owners and admins.</p>
   <h2 class="h5 mt-4">Contact</h2>

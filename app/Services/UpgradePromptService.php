@@ -13,7 +13,8 @@ class UpgradePromptService
     public const FEATURE_PLAN = [
         'locations' => 'growth', 'sellers' => 'growth',
         'advanced_stats' => 'growth', 'email_campaigns' => 'growth',
-        'automations' => 'growth', 'retention_dashboard' => 'growth',
+        'automations' => 'growth', 'winback' => 'growth',
+        'retention_dashboard' => 'growth',
         'google_maps' => 'growth', 'role_control' => 'growth',
         'api_access' => 'premium', 'custom_branding' => 'premium',
         'geofence' => 'premium', 'priority_support' => 'premium',
@@ -22,15 +23,49 @@ class UpgradePromptService
     public const FEATURE_LABEL = [
         'locations' => 'More locations', 'sellers' => 'More seller profiles',
         'advanced_stats' => 'Advanced statistics', 'email_campaigns' => 'Email campaigns',
-        'automations' => 'Automation rules', 'retention_dashboard' => 'Retention dashboard',
+        'automations' => 'Automation rules', 'winback' => '30-day win-back sequence',
+        'retention_dashboard' => 'Retention dashboard',
         'google_maps' => 'Google Maps listing', 'role_control' => 'User role control',
         'api_access' => 'REST API access', 'custom_branding' => 'Custom branding',
         'geofence' => 'Nearby-customer notifications', 'priority_support' => 'Priority support',
     ];
 
+    /**
+     * One honest sentence per feature where the label alone undersells or
+     * misleads (20261217g). Win-back needed this most: it is gated by the
+     * automations plan feature, so owners who clicked "Win-back" used to
+     * land on a page about generic automation rules.
+     */
+    public const FEATURE_BLURB = [
+        'winback' => 'When a regular goes quiet, StampGrowth runs an 8-step SMS and email sequence over 30 days — quiet hours, a one-time promo code, double-stamp days, and it stops the moment they come back. You set the trigger and the offer; the sequence does the chasing.',
+        'automations' => 'Set it once and let it run: welcome bonuses, birthday rewards, double-stamp days and expiry nudges, sent automatically when customers hit the trigger.',
+    ];
+
     public static function suggestedPlanSlug(string $feature): string
     {
         return self::FEATURE_PLAN[$feature] ?? 'growth';
+    }
+
+    /**
+     * Plan to recommend, never the one the owner is already on (20261217g).
+     * The static map said "more locations = GROWTH", so a GROWTH shop at
+     * its 3-location limit was told to upgrade to GROWTH. Step up to the
+     * next plan instead; null when they're already at the top.
+     */
+    public static function suggestedPlan(array $plans, string $feature, int $currentPlanId): ?array
+    {
+        usort($plans, fn($a, $b) => ((int)($a['sort_order'] ?? 0)) <=> ((int)($b['sort_order'] ?? 0)));
+        $current = null; $wanted = null;
+        foreach ($plans as $p) {
+            if ((int)$p['id'] === $currentPlanId) $current = $p;
+            if (($p['slug'] ?? '') === self::suggestedPlanSlug($feature)) $wanted = $p;
+        }
+        if (!$wanted) return null;
+        if (!$current || (int)$wanted['sort_order'] > (int)$current['sort_order']) return $wanted;
+        foreach ($plans as $p) {
+            if ((int)$p['sort_order'] > (int)$current['sort_order']) return $p;
+        }
+        return null;
     }
 
     /** Log a prompt impression (dedupe: one unclicked row per feature per day). */

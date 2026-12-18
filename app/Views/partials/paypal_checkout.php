@@ -25,8 +25,5 @@ $ppSubmit = $ppSubmit ?? 'Pay with PayPal';
   — payment is handled securely by PayPal (<?= e($ppMerchantEmail) ?>)<?php endif; ?>.
   Cancel anytime before your trial ends and you will not be charged.</p>
 </form>
-<?php else: ?>
-<div class="alert alert-info mb-0">💙 <strong>PayPal checkout is being connected.</strong>
-Payments go to our PayPal merchant account (<?= e($ppMerchantEmail) ?>) — please contact
-support to start your subscription and we will activate it for you.</div>
-<?php endif; ?>
+<?php endif; /* Unconfigured PayPal renders nothing at all (20261217f):
+                 Stripe is live, so a "being connected" box only confuses. */ ?>

@@ -60,7 +60,8 @@
   </form>
   <?php endif; ?>
 
-  <?php foreach ($locations as $loc): $hours = json_decode($loc['hours_json'] ?? '{}', true) ?: []; ?>
+  <?php foreach ($locations as $loc): $hours = json_decode($loc['hours_json'] ?? '{}', true) ?: [];
+    $addressLine = trim(($loc['address'] ?? '') . ', ' . ($loc['city'] ?? '') . ' ' . ($loc['state'] ?? '') . ' ' . ($loc['zip'] ?? ''), ', '); ?>
   <div class="card border-0 shadow-sm mb-3"><div class="card-body">
     <h3 class="h5">📍 <?= e($loc['name']) ?></h3>
     <p class="text-muted mb-1"><?= e(trim(($loc['address'] ?? '') . ', ' . ($loc['city'] ?? '') . ' ' . ($loc['state'] ?? '') . ' ' . ($loc['zip'] ?? ''), ', ')) ?></p>
@@ -71,6 +72,8 @@
     <?php elseif ($loc['lat'] && $loc['lng']): ?>
       <a class="btn btn-outline-primary btn-sm" href="https://www.google.com/maps?q=<?= e($loc['lat']) ?>,<?= e($loc['lng']) ?>" target="_blank" rel="noopener">Get directions</a>
       <div class="ratio ratio-16x9 mt-3"><iframe loading="lazy" title="Map" src="https://maps.google.com/maps?q=<?= e($loc['lat']) ?>,<?= e($loc['lng']) ?>&z=15&output=embed" style="border:0"></iframe></div>
+    <?php elseif ($addressLine !== ''): ?>
+      <a class="btn btn-outline-primary btn-sm" href="https://www.google.com/maps/search/?api=1&amp;query=<?= e(urlencode($business['name'] . ', ' . $addressLine)) ?>" target="_blank" rel="noopener">Get directions</a>
     <?php endif; ?>
   </div></div>
   <?php endforeach; ?>

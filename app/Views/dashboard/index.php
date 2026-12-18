@@ -8,7 +8,7 @@
     <?php if (!empty($subscription['card_last4'])): ?>· <?= e($subscription['card_brand'] ?? 'Card') ?> •••• <?= e($subscription['card_last4']) ?> charged then — <a href="/dashboard/billing">billing</a>
     <?php else: ?>— <a href="/dashboard/billing/payment-method">add payment method</a> (charged only after trial)<?php endif; ?><?php endif; ?>
   <?php if ($subscription['status'] === 'past_due'): ?>· Payment failed, grace until <?= e($subscription['grace_ends_at']) ?> — <a href="/dashboard/billing">update billing</a><?php endif; ?>
-  <span class="float-end text-muted small">Locations <?= $usage['locations_used'] ?>/<?= (int)$usage['plan']['max_locations'] < 0 ? '∞' : (int)$usage['plan']['max_locations'] ?> · Sellers <?= $usage['sellers_used'] ?>/<?= (int)$usage['plan']['max_sellers'] < 0 ? '∞' : (int)$usage['plan']['max_sellers'] ?></span>
+  <span class="float-end text-muted small">Locations <?= $usage['locations_used'] ?>/<?= (int)$usage['plan']['max_locations'] < 0 ? '∞' : (int)$usage['plan']['max_locations'] ?> · Staff (excl. you) <?= $usage['sellers_used'] ?>/<?= (int)$usage['plan']['max_sellers'] < 0 ? '∞' : (int)$usage['plan']['max_sellers'] ?></span>
 </div>
 <?php endif; ?>
 <h1 class="h3 fw-bold mb-3">Dashboard</h1>

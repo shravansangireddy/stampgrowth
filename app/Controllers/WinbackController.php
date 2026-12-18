@@ -23,7 +23,7 @@ class WinbackController
     public function index(): void
     {
         $biz = $this->biz();
-        Middleware::guardFeature((int)$biz['id'], 'automations', 'Win-back sequence');
+        Middleware::guardFeature((int)$biz['id'], 'automations', 'Win-back sequence', 'winback');
         $settings = WinbackService::ensureSettings((int)$biz['id']);
         $promo = null;
         $code = trim((string)input('code'));
@@ -45,7 +45,7 @@ class WinbackController
         Csrf::guard();
         $biz = $this->biz();
         Middleware::guardWritable((int)$biz['id']);
-        Middleware::guardFeature((int)$biz['id'], 'automations', 'Win-back sequence');
+        Middleware::guardFeature((int)$biz['id'], 'automations', 'Win-back sequence', 'winback');
         $trigger = int_input('trigger_days', 30);
         if (!WinbackService::validTriggerDays($trigger)) {
             flash('danger', 'Trigger must be 21, 30 or 45 days without a visit.');

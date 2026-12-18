@@ -10,12 +10,38 @@ document.addEventListener('DOMContentLoaded', function () {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(function () {});
   }
-  // Loading state: prevent double-submit, announce busy.
+  // Loading state: prevent double-submit, announce busy (20261217g).
+  // A cancelled confirm() — onsubmit="return confirm(...)" on Delete,
+  // Undo, Redeem, Revoke etc. — prevents the default, but other submit
+  // listeners still run, so the old guard disabled the button anyway and
+  // left it stuck on "Please wait…" until reload. Honour
+  // defaultPrevented, and defer a tick so a confirm handler registered
+  // after this one can still veto (deferring also keeps the clicked
+  // button's name/value in the submitted payload).
   document.querySelectorAll('form').forEach(function (f) {
     if ((f.method || '').toLowerCase() !== 'post') return;
-    f.addEventListener('submit', function () {
-      var b = f.querySelector('button[type="submit"], button:not([type])');
-      if (b && !b.disabled) { b.disabled = true; b.setAttribute('aria-busy','true'); b.textContent = 'Please wait…'; }
+    f.addEventListener('submit', function (e) {
+      if (e.defaultPrevented) return; // confirm() said no
+      if (f.dataset.sgSubmitting) { e.preventDefault(); return; }
+      setTimeout(function () {
+        if (e.defaultPrevented) return; // a later handler vetoed it
+        f.dataset.sgSubmitting = '1';
+        var b = f.querySelector('button[type="submit"], button:not([type])');
+        if (b && !b.disabled) {
+          b.dataset.sgLabel = b.textContent;
+          b.disabled = true; b.setAttribute('aria-busy', 'true'); b.textContent = 'Please wait…';
+        }
+      }, 0);
+    });
+  });
+  // Back/forward cache can restore a page mid-submit; hand the buttons back.
+  window.addEventListener('pageshow', function () {
+    document.querySelectorAll('form[data-sg-submitting]').forEach(function (f) {
+      delete f.dataset.sgSubmitting;
+      f.querySelectorAll('button[data-sg-label]').forEach(function (b) {
+        b.disabled = false; b.removeAttribute('aria-busy');
+        b.textContent = b.dataset.sgLabel; delete b.dataset.sgLabel;
+      });
     });
   });
 });

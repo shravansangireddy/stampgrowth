@@ -1,6 +1,6 @@
 <div class="d-flex justify-content-between flex-wrap gap-2">
   <h1 class="h3 fw-bold">Staff &amp; sellers</h1>
-  <span class="text-muted">Using <?= $usage['sellers_used'] ?> of <?= (int)$usage['plan']['max_sellers'] < 0 ? 'unlimited' : (int)$usage['plan']['max_sellers'] ?> seller profiles on <?= e($usage['plan']['name']) ?></span>
+  <span class="text-muted">Using <?= $usage['sellers_used'] ?> of <?= (int)$usage['plan']['max_sellers'] < 0 ? 'unlimited' : (int)$usage['plan']['max_sellers'] ?> staff profiles on <?= e($usage['plan']['name']) ?> — you, the owner, don't count toward the limit</span>
 </div>
 <p class="text-muted">Staff log in with email + password, or business code <strong><?= e($business['business_code']) ?></strong> + their 4-digit PIN. They only see their assigned locations.</p>
 <div class="card border-0 shadow-sm mb-3"><div class="card-body table-responsive">
@@ -10,7 +10,7 @@
 <tr>
   <td><strong><?= e($member['name']) ?></strong></td>
   <td><?= e($member['email']) ?></td>
-  <td><span class="badge text-bg-<?= $member['role'] === 'owner' ? 'primary' : 'light' ?>"><?= e($member['role']) ?></span></td>
+  <td><span class="badge text-bg-<?= $member['role'] === 'owner' ? 'primary' : 'light' ?>"><?= e($member['role']) ?></span><?php if ($member['role'] === 'owner'): ?> <span class="text-muted small">not counted</span><?php endif; ?></td>
   <td><?= e($member['location_names'] ?: ($member['role'] === 'owner' ? 'All locations' : '—')) ?></td>
   <td><?= $member['is_active'] ? '✓' : '✗' ?></td>
   <td class="text-end">

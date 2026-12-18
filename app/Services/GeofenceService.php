@@ -61,7 +61,9 @@ class GeofenceService
         if (empty($customer['geofence_consent'])) return ['allowed' => false, 'reason' => 'no_consent'];
         if ($distanceKm * 1000 > (int)$settings['radius_m']) return ['allowed' => false, 'reason' => 'outside_radius'];
         $slow = json_decode($settings['slow_hours_json'] ?? '', true) ?: [];
-        if ($slow && !self::inSlowHours($slow, time())) return ['allowed' => false, 'reason' => 'outside_slow_hours'];
+        // No windows configured means no slow hours, not "any time":
+        // the owner UI promises pushes only inside the chosen windows.
+        if (!self::inSlowHours($slow, time())) return ['allowed' => false, 'reason' => 'outside_slow_hours'];
         if (self::pushedThisWeek($bid, $cid)) return ['allowed' => false, 'reason' => 'weekly_cap'];
 
         DB::insert('geofence_push_log', [

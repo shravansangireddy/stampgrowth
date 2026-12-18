@@ -4,7 +4,7 @@ namespace App\Controllers;
 use App\Core\DB;
 use App\Services\AuditService;
 use App\Services\LoyaltyService;
-use App\Services\PlanService;
+use App\Services\ApiKeyService;
 
 /**
  * REST API v1 (PREMIUM). Bearer API keys (SHA-256 hashed at rest),
@@ -15,37 +15,28 @@ class ApiController
     private ?array $apiKey = null;
     private int $businessId = 0;
 
-    private function authenticate(): void
+    private array $scopes = [];
+
+    /**
+     * Bearer auth via ApiKeyService, then scope check (20261217e).
+     * Legacy keys are 'full'; an analytics-only MCP key gets nothing here,
+     * which is the point of scopes.
+     */
+    private function authenticate(array $needed = ['full']): void
     {
-        $header = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
-        if (!preg_match('/^Bearer\s+(.+)$/i', $header, $m)) {
-            json_response(['error' => ['code' => 'unauthorized', 'message' => 'Missing Bearer API key']], 401);
+        $auth = ApiKeyService::authenticate(
+            $_SERVER['REQUEST_METHOD'] . ' ' . parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH));
+        if (isset($auth['error'])) {
+            if ($auth['status'] === 401) header('WWW-Authenticate: Bearer realm="stampgrowth-api"');
+            json_response(['error' => $auth['error']], $auth['status']);
         }
-        $key = DB::one('SELECT * FROM api_keys WHERE key_hash=? AND is_active=1', [hash('sha256', trim($m[1]))]);
-        if (!$key || ($key['expires_at'] && strtotime($key['expires_at']) < time())) {
-            json_response(['error' => ['code' => 'unauthorized', 'message' => 'Invalid or expired API key']], 401);
+        $this->apiKey = $auth['key'];
+        $this->businessId = (int)$auth['business_id'];
+        $this->scopes = $auth['scopes'];
+        if (!ApiKeyService::hasAnyScope($this->scopes, $needed)) {
+            json_response(['error' => ['code' => 'scope_required',
+                'message' => 'This API key needs one of these scopes: ' . implode(', ', $needed)]], 403);
         }
-        $this->apiKey = $key;
-        $this->businessId = (int)$key['business_id'];
-        if (!PlanService::hasFeature($this->businessId, 'api_access')) {
-            json_response(['error' => ['code' => 'plan_required', 'message' => 'API access requires the PREMIUM plan']], 403);
-        }
-        // Rate limit: 120 requests / minute / key.
-        $recent = (int)DB::scalar(
-            'SELECT COUNT(*) FROM api_requests WHERE api_key_id=? AND created_at >= DATE_SUB(NOW(), INTERVAL 60 SECOND)',
-            [(int)$key['id']]
-        );
-        DB::insert('api_requests', [
-            'api_key_id' => (int)$key['id'],
-            'endpoint' => $_SERVER['REQUEST_METHOD'] . ' ' . parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH),
-            'ip' => client_ip(),
-        ]);
-        header('X-RateLimit-Limit: 120');
-        header('X-RateLimit-Remaining: ' . max(0, 120 - $recent - 1));
-        if ($recent >= 120) {
-            json_response(['error' => ['code' => 'rate_limited', 'message' => 'Rate limit exceeded (120/min)']], 429);
-        }
-        DB::query('UPDATE api_keys SET last_used_at=NOW() WHERE id=?', [(int)$key['id']]);
     }
 
     private function body(): array
@@ -62,7 +53,7 @@ class ApiController
 
     public function customers(): void
     {
-        $this->authenticate();
+        $this->authenticate(['marketing','staff']);
         [$page, $perPage] = $this->paginate();
         $offset = ($page - 1) * $perPage;
         $total = (int)DB::scalar('SELECT COUNT(*) FROM business_customers WHERE business_id=?', [$this->businessId]);
@@ -77,7 +68,7 @@ class ApiController
 
     public function createCustomer(): void
     {
-        $this->authenticate();
+        $this->authenticate(['staff']);
         $data = $this->body();
         $email = strtolower(trim((string)($data['email'] ?? '')));
         $name = trim((string)($data['name'] ?? ''));
@@ -97,12 +88,15 @@ class ApiController
         }
         LoyaltyService::ensureMembership($this->businessId, (int)$customer['id']);
         AuditService::log('api.customer_created', $this->businessId, 'customer', (int)$customer['id']);
+        // The unsubscribe token is a credential: anyone holding it can
+        // opt this customer out. It never belonged in an API response.
+        unset($customer['unsubscribe_token']);
         json_response(['data' => $customer], 201);
     }
 
     public function getCustomer(array $params): void
     {
-        $this->authenticate();
+        $this->authenticate(['marketing','staff']);
         $customer = DB::one(
             'SELECT c.*, bc.tags, bc.total_visits, bc.last_visit_at FROM business_customers bc
              JOIN customers c ON c.id=bc.customer_id WHERE bc.business_id=? AND c.id=?',
@@ -117,7 +111,7 @@ class ApiController
 
     public function addStamp(): void
     {
-        $this->authenticate();
+        $this->authenticate(['staff']);
         $data = $this->body();
         $customerId = (int)($data['customer_id'] ?? 0);
         if (!$customerId && !empty($data['email'])) {
@@ -125,6 +119,16 @@ class ApiController
             $customerId = $customer ? (int)$customer['id'] : 0;
         }
         if (!$customerId) json_response(['error' => ['code' => 'validation', 'message' => 'customer_id or email is required']], 422);
+        // Tenant isolation: the email lookup above is global and
+        // addStamps() auto-enrols, so without this check one shop's key
+        // could stamp (and enrol) another shop's customer by email.
+        $member = DB::one('SELECT id FROM business_customers WHERE business_id=? AND customer_id=?',
+            [$this->businessId, $customerId]);
+        if (!$member) {
+            AuditService::log('api.stamp_denied_not_member', $this->businessId, 'customer', $customerId);
+            json_response(['error' => ['code' => 'not_found',
+                'message' => 'That customer is not a member of this business. Enrol them first with POST /api/v1/customers.']], 404);
+        }
         $program = LoyaltyService::program($this->businessId, isset($data['program_id']) ? (int)$data['program_id'] : null);
         if (!$program) json_response(['error' => ['code' => 'not_found', 'message' => 'Program not found']], 404);
         try {
@@ -147,7 +151,7 @@ class ApiController
 
     public function rewards(): void
     {
-        $this->authenticate();
+        $this->authenticate(['marketing','staff']);
         [$page, $perPage] = $this->paginate();
         $offset = ($page - 1) * $perPage;
         $status = in_array($_GET['status'] ?? '', ['available', 'redeemed', 'expired'], true) ? $_GET['status'] : null;
@@ -159,7 +163,7 @@ class ApiController
 
     public function redeemReward(array $params): void
     {
-        $this->authenticate();
+        $this->authenticate(['staff']);
         $data = $this->body();
         try {
             $reward = LoyaltyService::redeemReward(
@@ -177,19 +181,19 @@ class ApiController
 
     public function programs(): void
     {
-        $this->authenticate();
+        $this->authenticate(['marketing','staff','analytics']);
         json_response(['data' => DB::all('SELECT * FROM loyalty_programs WHERE business_id=? AND is_active=1', [$this->businessId])]);
     }
 
     public function webhooks(): void
     {
-        $this->authenticate();
+        $this->authenticate(['full']);
         json_response(['data' => DB::all('SELECT id, url, events, is_active, created_at FROM webhooks WHERE business_id=?', [$this->businessId])]);
     }
 
     public function createWebhook(): void
     {
-        $this->authenticate();
+        $this->authenticate(['full']);
         $data = $this->body();
         $url = trim((string)($data['url'] ?? ''));
         if (!filter_var($url, FILTER_VALIDATE_URL)) {
@@ -207,7 +211,7 @@ class ApiController
 
     public function deleteWebhook(array $params): void
     {
-        $this->authenticate();
+        $this->authenticate(['full']);
         $deleted = DB::query('DELETE FROM webhooks WHERE id=? AND business_id=?', [(int)$params['id'], $this->businessId])->rowCount();
         if (!$deleted) json_response(['error' => ['code' => 'not_found', 'message' => 'Webhook not found']], 404);
         json_response(['data' => ['deleted' => true]]);

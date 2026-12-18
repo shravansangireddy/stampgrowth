@@ -12,6 +12,7 @@ use App\Services\CrmService;
 use App\Services\GrowthData;
 use App\Services\ReferralService;
 use App\Services\RoiService;
+use App\Services\ComparisonData;
 
 class HomeController
 {
@@ -42,8 +43,8 @@ class HomeController
     public function features(): void
     {
         View::render('marketing/features', [
-            'title' => 'Features — StampGrowth',
-            'metaDescription' => 'QR stamp flows, anti-fraud, campaigns, statistics, API and wallet-style customer cards.',
+            'title' => 'Digital Loyalty Card Features — Win-Back, Referrals, Reviews | StampGrowth',
+            'metaDescription' => '94 features: QR stamp cards with no app download, milestone alerts, an 8-step win-back sequence, Google review routing, referrals, campaigns and an API.',
             'nichePages' => GrowthData::nichePages(),
         ]);
     }
@@ -83,8 +84,8 @@ class HomeController
     public function pricing(): void
     {
         View::render('marketing/pricing', [
-            'title' => 'Pricing — StampGrowth',
-            'metaDescription' => 'Simple pricing from $9.99/month. Quarterly saves 10%, yearly gives you 2 months free. 14-day free trial, no credit card required.',
+            'title' => 'Stamp Card App Pricing from $9.99/mo | StampGrowth',
+            'metaDescription' => 'LITE $9.99, GROWTH $29.99, PREMIUM $79.99 a month. 14-day trial with $0 today — your card is charged only if you stay. Quarterly saves 10%, yearly gives 2 months free.',
             'plans' => $this->plans(),
             'founding' => GrowthData::foundingOffer(),
         ]);
@@ -124,12 +125,12 @@ class HomeController
 
     public function faq(): void
     {
-        View::render('marketing/faq', ['title' => 'FAQ — StampGrowth', 'metaDescription' => 'Answers about trials, billing, upgrades and cancellations.']);
+        View::render('marketing/faq', ['title' => 'Digital Stamp Card FAQ — Trials, Stamps, Billing | StampGrowth', 'metaDescription' => 'Do customers need an app? How do stamps, the 14-day trial, referrals and cancellation work? Straight answers about StampGrowth.']);
     }
 
     public function contact(): void
     {
-        View::render('marketing/contact', ['title' => 'Contact — StampGrowth', 'metaDescription' => 'Talk to the StampGrowth team.']);
+        View::render('marketing/contact', ['title' => 'Contact StampGrowth — Talk to a Human', 'metaDescription' => 'Questions about digital stamp cards for your shop? Message the StampGrowth team; we usually reply within one business day.']);
     }
 
     public function contactSubmit(): void
@@ -170,34 +171,63 @@ class HomeController
 
     public function terms(): void
     {
-        View::render('marketing/terms', ['title' => 'Terms of Service — StampGrowth']);
+        View::render('marketing/terms', ['title' => 'Terms of Service | StampGrowth', 'metaDescription' => 'The terms that govern StampGrowth subscriptions, trials, billing, referrals and acceptable use.']);
     }
 
     public function privacy(): void
     {
-        View::render('marketing/privacy', ['title' => 'Privacy Policy — StampGrowth']);
+        View::render('marketing/privacy', ['title' => 'Privacy Policy | StampGrowth', 'metaDescription' => 'What customer and business data StampGrowth holds, why, and how to export or delete it.']);
     }
 
     public function sitemap(): void
     {
-        header('Content-Type: application/xml');
-        $urls = ['', 'features', 'pricing', 'referral-program', 'google-maps', 'faq', 'contact', 'signup', 'terms', 'privacy', 'api-docs'];
+        header('Content-Type: application/xml; charset=UTF-8');
+        header('Cache-Control: public, max-age=3600');
+        $urls = ['', 'features', 'pricing', 'compare', 'referral-program', 'google-maps', 'faq', 'contact', 'signup', 'terms', 'privacy', 'api-docs', 'mcp-docs'];
+        foreach (array_keys(ComparisonData::all()) as $slug) $urls[] = 'compare/' . $slug;
         try {
-            // Keep demo/test stores out of search indexes; their join pages
-            // still work by direct link/QR, they just aren't advertised.
-            foreach (DB::all("SELECT slug FROM businesses WHERE status='active' AND slug NOT IN ('scoop-smile','daily-grind','shravan') AND slug NOT LIKE 'test-%' AND slug NOT LIKE 'test_%'") as $b) $urls[] = 'b/' . $b['slug'];
+            // Store join pages (/b/{slug}) are QR destinations carrying
+            // noindex, so listing them here would contradict the page.
             foreach (GrowthData::nichePages() as $n) $urls[] = 'for/' . $n['slug'];
         } catch (\Throwable $e) {}
         echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
         echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
         foreach ($urls as $u) {
-            echo '  <url><loc>' . e(app_url($u)) . '</loc><changefreq>weekly</changefreq></url>' . "\n";
+            $prio = $u === '' ? '1.0' : (in_array($u, ['pricing','features','signup'], true) ? '0.9' : (str_starts_with($u, 'for/') || str_starts_with($u, 'compare') ? '0.8' : '0.6'));
+            echo '  <url><loc>' . e($u === '' ? rtrim(app_url(''), '/') . '/' : app_url($u)) . '</loc><lastmod>' . date('Y-m-d') . '</lastmod><changefreq>weekly</changefreq><priority>' . $prio . '</priority></url>' . "\n";
         }
         echo '</urlset>';
     }
 
+    public function compareIndex(): void
+    {
+        View::render('marketing/compare_index', [
+            'title' => 'StampGrowth vs Loopy Loyalty, Stamp Me & Square Loyalty',
+            'metaDescription' => 'Honest comparisons of digital stamp card tools: pricing, wallet passes, POS integration, win-back automation and referrals — including where competitors win.',
+            'comparisons' => ComparisonData::all(),
+        ]);
+    }
+
+    public function compare(array $params): void
+    {
+        $c = ComparisonData::get($params['slug']);
+        if (!$c) { http_response_code(404); View::render('errors/404', ['title' => 'Page not found']); return; }
+        $others = ComparisonData::all();
+        unset($others[$params['slug']]);
+        View::render('marketing/compare', [
+            'title' => 'StampGrowth vs ' . $c['name'] . ' — Pricing & Features Compared',
+            'metaDescription' => 'StampGrowth from $9.99/mo vs ' . $c['name'] . ' (' . $c['their_price'] . '). Feature-by-feature, with an honest list of where ' . $c['name'] . ' is better today.',
+            'c' => $c, 'others' => $others,
+        ]);
+    }
+
     public function apiDocs(): void
     {
-        View::render('marketing/api_docs', ['title' => 'API Documentation — StampGrowth']);
+        View::render('marketing/api_docs', ['title' => 'Loyalty API Documentation | StampGrowth', 'metaDescription' => 'REST API for customers, stamps, rewards and programs, with hashed keys, rate limits and webhooks. Included with PREMIUM.']);
+    }
+
+    public function mcpDocs(): void
+    {
+        View::render('marketing/mcp_docs', ['title' => 'Ask Your Loyalty Data Questions — MCP Server | StampGrowth', 'metaDescription' => 'Connect Claude or Muse to your StampGrowth shop and ask who is going quiet, which hours are slowest, and how regulars are returning. Read-only, included with PREMIUM.']);
     }
 }

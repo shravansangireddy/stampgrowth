@@ -163,7 +163,7 @@
           <span class="text-muted small"><?= e($plan['description']) ?></span>
           <span class="small mt-2">
             <?= (int)$plan['max_locations'] < 0 ? 'Unlimited locations' : (int)$plan['max_locations'] . ' location(s)' ?> ·
-            <?= (int)$plan['max_sellers'] < 0 ? 'unlimited staff' : (int)$plan['max_sellers'] . ' sellers' ?>
+            <?= (int)$plan['max_sellers'] < 0 ? 'unlimited staff' : (int)$plan['max_sellers'] . ' staff profiles, owner not counted' ?>
           </span>
         </label>
       </div>

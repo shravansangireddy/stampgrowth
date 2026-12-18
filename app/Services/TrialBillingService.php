@@ -145,6 +145,63 @@ class TrialBillingService
             || !empty($sub['payment_method_id']);
     }
 
+    /** A real provider id, never a legacy demo placeholder. */
+    private static function realId($id, string $demoPrefix): bool
+    {
+        $id = trim((string)($id ?? ''));
+        return $id !== '' && !str_starts_with($id, $demoPrefix);
+    }
+
+    public static function hasStripeBilling(?array $sub): bool
+    {
+        return $sub && (self::realId($sub['stripe_customer_id'] ?? null, 'cus_demo_')
+            || self::realId($sub['stripe_subscription_id'] ?? null, 'sub_demo_'));
+    }
+
+    public static function hasStripeSubscription(?array $sub): bool
+    {
+        return $sub && self::realId($sub['stripe_subscription_id'] ?? null, 'sub_demo_');
+    }
+
+    /**
+     * Provider actually connected to this subscription, judged by real
+     * provider ids rather than payment_provider alone (20261217f).
+     *
+     * payment_provider defaults to 'paypal' in the schema, so a trial with
+     * no payment method at all still said 'paypal' — that's how the billing
+     * page showed "Manage billing at PayPal" next to "No payment method
+     * connected", while PayPal Live credentials don't even exist. A
+     * subscription with no provider ids has no provider yet, whatever the
+     * column says.
+     */
+    public static function connectedProvider(?array $sub): ?string
+    {
+        if (!$sub) return null;
+        $provider = (string)($sub['payment_provider'] ?? '');
+        if ($provider === 'paypal' && !empty($sub['paypal_subscription_id'])) return 'paypal';
+        if ($provider === 'stripe' && self::hasStripeBilling($sub)) return 'stripe';
+        // Legacy rows can carry the wrong label: trust a real id over it,
+        // but never promote a demo row into live billing.
+        if ($provider !== 'demo') {
+            if (!empty($sub['paypal_subscription_id'])) return 'paypal';
+            if (self::hasStripeBilling($sub)) return 'stripe';
+        }
+        return null;
+    }
+
+    /**
+     * Who may show a "manage billing" button. Requires BOTH a connected
+     * subscription at that provider AND live credentials for it, so an
+     * unconfigured provider never gets a button or a link.
+     */
+    public static function manageBillingProvider(?array $sub, bool $stripeConfigured, bool $paypalConfigured): ?string
+    {
+        $connected = self::connectedProvider($sub);
+        if ($connected === 'stripe' && $stripeConfigured) return 'stripe';
+        if ($connected === 'paypal' && $paypalConfigured) return 'paypal';
+        return null;
+    }
+
     /**
      * Decide what should happen to a subscription right now.
      * 'wait'            trial still running — never charge early

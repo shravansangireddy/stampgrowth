@@ -11,23 +11,15 @@ $appName = Env::get('APP_NAME', 'StampGrowth');
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($title ?? $appName) ?></title>
 <meta name="description" content="<?= e($metaDescription ?? 'Digital stamp cards for small businesses. No app download — customers collect stamps on a mobile web card.') ?>">
-<meta property="og:title" content="<?= e($title ?? $appName) ?>">
-<meta property="og:description" content="<?= e($metaDescription ?? 'Digital stamp cards, no app download.') ?>">
-<meta property="og:type" content="website">
-<meta property="og:url" content="<?= e(app_url(trim(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH), '/'))) ?>">
-<meta property="og:image" content="<?= e(app_url('assets/brand/stampgrowth-logo.png')) ?>">
-<meta property="og:site_name" content="<?= e($appName) ?>">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="<?= e(app_url('assets/brand/stampgrowth-logo.png')) ?>">
+<?php \App\Core\View::partial('partials/seo', ['title' => $title ?? null, 'metaDescription' => $metaDescription ?? null, 'appName' => $appName, 'noindex' => $noindex ?? false]); ?>
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#6d28d9">
 <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://www.googletagmanager.com">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<link href="/assets/css/app.css?v=20261216b" rel="stylesheet">
-<script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"<?= e($appName) ?>","applicationCategory":"BusinessApplication","operatingSystem":"Web","offers":{"@type":"Offer","price":"9.99","priceCurrency":"USD"},"description":"Digital stamp/loyalty card platform for small businesses. No app download for customers."}
-</script>
+<link href="/assets/css/app.css?v=20261217g" rel="stylesheet">
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to main content</a>
@@ -89,6 +81,7 @@ $appName = Env::get('APP_NAME', 'StampGrowth');
           <li><a href="/pricing">Pricing</a></li>
           <li><a href="/referral-program">Referral Program</a></li>
           <li><a href="/google-maps">Google Maps</a></li>
+          <li><a href="/compare">Compare</a></li>
           <li><a href="/api-docs">API</a></li>
           <li><a href="/signup" data-ga-event="signup_start" data-ga-location="footer">Start free trial</a></li>
         </ul>
@@ -123,7 +116,7 @@ $appName = Env::get('APP_NAME', 'StampGrowth');
     </div>
   </div>
 </footer>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-<script src="/assets/js/app.js?v=20261216b"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" defer></script>
+<script src="/assets/js/app.js?v=20261217g" defer></script>
 </body>
 </html>

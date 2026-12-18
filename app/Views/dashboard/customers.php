@@ -11,7 +11,10 @@
 <?php foreach ($customers as $c): ?>
 <tr>
   <td><strong><?= e($c['name']) ?></strong><?php if ($c['birthday']): ?><div class="small text-muted">🎂 <?= e(date('M j', strtotime($c['birthday']))) ?></div><?php endif; ?></td>
-  <td class="small"><?= e($c['email']) ?><br><?= e($c['phone']) ?></td>
+  <td class="small"><?= e($c['email']) ?><br><?= e($c['phone']) ?>
+    <div class="mt-1"><?php if (empty($c['consent'])): ?><span class="badge text-bg-secondary">🔕 Unsubscribed</span>
+    <?php elseif ((int)($c['push_devices'] ?? 0) > 0): ?><span class="badge text-bg-success">🔔 Wallet notifications on · <?= (int)$c['push_devices'] ?> device<?= (int)$c['push_devices'] === 1 ? '' : 's' ?></span>
+    <?php else: ?><span class="badge text-bg-light">🔕 Wallet notifications off</span><?php endif; ?></div></td>
   <td><?php foreach (array_filter(array_map('trim', explode(',', (string)$c['tags']))) as $tag): ?><span class="badge text-bg-light"><?= e($tag) ?></span> <?php endforeach; ?></td>
   <td><?= (int)$c['total_visits'] ?></td>
   <td><?= (int)$c['total_stamps'] ?></td>
@@ -41,6 +44,30 @@
         <button class="btn btn-warning btn-sm mt-2">Manual stamp adjust</button>
         <div class="form-text">Adjustments are audit-logged with your reason.</div>
       </form>
+    </div>
+    <div class="col-12">
+      <hr class="my-1">
+      <h3 class="h6 fw-bold mt-2">🔔 Send a wallet notification to <?= e($c['name']) ?></h3>
+      <?php if (empty($c['consent'])): ?>
+        <p class="small text-muted mb-0">They unsubscribed from notifications, so StampGrowth will not send them one. Only they can turn notifications back on, in their wallet.</p>
+      <?php elseif ((int)($c['push_devices'] ?? 0) === 0): ?>
+        <p class="small text-muted mb-0">They have not enabled notifications on any device yet, so there is nowhere to deliver one. Next time they visit, ask them to open their StampGrowth wallet and tap “Enable lock-screen notifications” — on iPhone they need to add it to the home screen first.</p>
+      <?php else: ?>
+      <form method="post" action="/dashboard/customers/<?= (int)$c['id'] ?>/notify"
+            onsubmit="return confirm('Send this wallet notification now? It will appear on their lock screen.')">
+        <?= csrf_field() ?>
+        <div class="row g-2">
+          <div class="col-md-4"><label class="form-label small" for="notify-title-<?= (int)$c['id'] ?>">Title (60 characters max)</label>
+            <input id="notify-title-<?= (int)$c['id'] ?>" name="title" class="form-control" maxlength="60" required
+                   value="<?= e(mb_substr($business['name'], 0, 60)) ?>"></div>
+          <div class="col-md-8"><label class="form-label small" for="notify-msg-<?= (int)$c['id'] ?>">Message (180 characters max)</label>
+            <input id="notify-msg-<?= (int)$c['id'] ?>" name="message" class="form-control" maxlength="180" required
+                   placeholder="e.g. Your free coffee is waiting — it expires Friday ☕"></div>
+        </div>
+        <button class="btn btn-primary btn-sm mt-2">Send notification</button>
+        <div class="form-text">Goes to the StampGrowth wallet app on <?= (int)$c['push_devices'] ?> device<?= (int)$c['push_devices'] === 1 ? '' : 's' ?> and opens their wallet when tapped. Apple/Google Wallet passes can't carry messages yet. Limit: 3 direct notifications per customer per day, and every send is audit-logged.</div>
+      </form>
+      <?php endif; ?>
     </div>
   </div>
 </td></tr>

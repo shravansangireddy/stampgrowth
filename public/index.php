@@ -7,8 +7,16 @@ declare(strict_types=1);
 
 // Canonical domain redirect (Hostinger parked domains ignore .htaccess host rules).
 $__host = strtolower($_SERVER['HTTP_HOST'] ?? '');
+// One URL per page: /pricing/ used to return 200 alongside /pricing,
+// splitting ranking signals. Send trailing slashes to the canonical path.
+$__path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/';
+if (strlen($__path) > 1 && str_ends_with($__path, '/') && !str_contains($__path, '.')) {
+    $q = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_QUERY);
+    header('Location: ' . rtrim($__path, '/') . ($q ? '?' . $q : ''), true, 301);
+    exit;
+}
 if (in_array($__host, ['rasasnap.com','www.rasasnap.com','getloyaltystamp.com','www.getloyaltystamp.com','www.stampgrowth.com'], true)) {
-    header('Location: https://stampgrowth.com' . ($_SERVER['REQUEST_URI'] ?? '/'), true, 301);
+    header('Location: https://stampgrowth.com' . ($__path === '/' ? '/' : rtrim($__path,'/')) . (($q=parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_QUERY)) ? '?'.$q : ''), true, 301);
     exit;
 }
 
@@ -74,10 +82,10 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
 header('Permissions-Policy: camera=(self), geolocation=(self)');
 if ($isHttps) header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
 header("Content-Security-Policy: default-src 'self'; "
-    . "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com; "
+    . "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com https://www.googletagmanager.com; "
     . "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
     . "img-src 'self' data: https:; font-src 'self' https://cdn.jsdelivr.net; "
-    . "connect-src 'self'; frame-src https://www.google.com https://maps.google.com; "
+    . "connect-src 'self' https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com; frame-src https://www.google.com https://maps.google.com; "
     . "worker-src 'self'; manifest-src 'self'");
 
 View::$base = $root . '/app/Views';

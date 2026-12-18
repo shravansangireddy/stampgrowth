@@ -12,10 +12,10 @@ Cancel anytime before then and you will not be charged.</div>
 <p class="text-muted">Current payment method:
 <?php if (($subscription['payment_provider'] ?? '') === 'demo'): ?>
 <strong>Legacy demo</strong> — connect your card (<?= e(\App\Services\PayPalService::paymentWording()) ?>) below to move to live billing.
-<?php elseif (($subscription['payment_provider'] ?? '') === 'paypal'): ?>
+<?php elseif (($connectedProvider ?? null) === 'paypal'): ?>
 <strong>PayPal</strong> subscription <code><?= e($subscription['paypal_subscription_id'] ?? '') ?></code>
 (<?= e($subscription['paypal_status'] ?? '') ?>) —
-<a href="<?= e($paypalManageUrl) ?>" target="_blank" rel="noopener">manage at PayPal</a>
+<?php if (($manageProvider ?? null) === 'paypal'): ?><a href="<?= e($paypalManageUrl) ?>" target="_blank" rel="noopener">manage at PayPal</a><?php endif; ?>
 <?php else: ?>
 <strong><?= e($subscription['card_brand'] ?? $paymentMethod['brand'] ?? 'Card') ?>
 •••• <?= e($subscription['card_last4'] ?? $paymentMethod['last4'] ?? '') ?></strong>
@@ -28,7 +28,7 @@ Cancel anytime before then and you will not be charged.</div>
 <?php if (!empty($stripeConfigured)): ?>
 <form method="post" action="/dashboard/billing/payment-method">
   <?= csrf_field() ?><input type="hidden" name="provider" value="stripe">
-  <button class="btn btn-primary btn-lg w-100">💳 <?= $hasCard ? 'Update card' : 'Add card' ?> via Stripe</button>
+  <button class="btn btn-primary btn-lg w-100">💳 <?= $hasCard ? 'Update card via Stripe' : 'Add payment method via Stripe' ?></button>
   <p class="text-muted small text-center mt-2 mb-0">🔒 Recommended. Card collected on Stripe's secure page; $0 today.</p>
 </form>
 <?php endif; ?>

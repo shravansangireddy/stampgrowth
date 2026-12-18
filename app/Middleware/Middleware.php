@@ -67,12 +67,20 @@ class Middleware
         }
     }
 
-    /** Feature gate: logs an upgrade prompt and shows the prompt page. */
-    public static function guardFeature(int $businessId, string $feature, string $label): void
+    /**
+     * Feature gate: logs an upgrade prompt and shows the prompt page.
+     * $promptFeature (20261217g) names what the owner actually clicked
+     * when several screens share one plan feature — win-back is gated by
+     * 'automations', but its upgrade page should talk about win-back, and
+     * the funnel should not credit the click to automation rules.
+     */
+    public static function guardFeature(int $businessId, string $feature, string $label, ?string $promptFeature = null): void
     {
         if (!PlanService::hasFeature($businessId, $feature)) {
-            UpgradePromptService::logShown($businessId, $feature, 'locked_feature');
-            redirect('/dashboard/upgrade?feature=' . urlencode($feature));
+            $prompt = $promptFeature !== null && isset(UpgradePromptService::FEATURE_LABEL[$promptFeature])
+                ? $promptFeature : $feature;
+            UpgradePromptService::logShown($businessId, $prompt, 'locked_feature');
+            redirect('/dashboard/upgrade?feature=' . urlencode($prompt));
         }
     }
 

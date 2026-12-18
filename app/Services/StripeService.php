@@ -69,7 +69,7 @@ class StripeService
     public static function ensureCustomer(array $business, string $email): string
     {
         $sub = PlanService::subscription((int)$business['id']);
-        if (!empty($sub['stripe_customer_id'])) return $sub['stripe_customer_id'];
+        if (!empty($sub['stripe_customer_id']) && !str_starts_with((string)$sub['stripe_customer_id'], 'cus_demo_')) return $sub['stripe_customer_id'];
         $customer = self::api('POST', '/v1/customers', [
             'email' => $email,
             'name' => $business['name'],
@@ -88,7 +88,7 @@ class StripeService
      * in `trialing`, and Stripe charges automatically when the trial ends.
      * No charge (not even a $0 invoice that bills) happens during the trial.
      */
-    public static function checkoutUrl(array $business, array $plan, string $interval, string $email, ?string $couponCode = null, int $trialDays = 0, string $successPath = 'dashboard/billing?checkout=success', string $cancelPath = 'dashboard/billing?checkout=cancelled'): string
+    public static function checkoutUrl(array $business, array $plan, string $interval, string $email, ?string $couponCode = null, int $trialDays = 0, string $successPath = 'dashboard/billing?checkout=success', string $cancelPath = 'dashboard/billing?checkout=cancelled', ?int $trialEnd = null): string
     {
         $interval = CardDesignService::normalizeInterval($interval);
         if (!self::isConfigured()) {
@@ -114,7 +114,13 @@ class StripeService
         if ($trialDays > 0) {
             // Card collected now; first charge only when the trial ends.
             // A coupon (e.g. FOUNDING40) discounts that first paid invoice.
-            $params['subscription_data']['trial_period_days'] = $trialDays;
+            // An existing trial keeps its exact end date; rounding up to
+            // whole days would quietly extend it.
+            if ($trialEnd && $trialEnd > time() + 3600) {
+                $params['subscription_data']['trial_end'] = $trialEnd;
+            } else {
+                $params['subscription_data']['trial_period_days'] = $trialDays;
+            }
             $params['subscription_data']['trial_settings'] = [
                 'end_behavior' => ['missing_payment_method' => 'cancel'],
             ];

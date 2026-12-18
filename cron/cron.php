@@ -93,7 +93,7 @@ run('expiry_reminders', $only, function () {
          FROM cards ca JOIN businesses b ON b.id=ca.business_id JOIN customers c ON c.id=ca.customer_id
          WHERE ca.status='active' AND ca.expires_at IS NOT NULL
            AND ca.expires_at BETWEEN NOW() AND DATE_ADD(NOW(), INTERVAL 3 DAY)
-           AND ca.stamps_count > 0"
+           AND (ca.stamps_count > 0 OR ca.points_balance > 0)"
     );
     $sent = 0;
     foreach ($cards as $card) {
@@ -104,7 +104,9 @@ run('expiry_reminders', $only, function () {
         if ($already) continue;
         PushService::notify((int)$card['customer_id'], (int)$card['business_id'], 'card_expiring',
             'Your card is about to expire',
-            'Your ' . $card['business_name'] . ' card (' . $card['stamps_count'] . ' stamps) expires ' . date('M j', strtotime($card['expires_at'])) . '.');
+            'Your ' . $card['business_name'] . ' card ('
+            . ((int)$card['stamps_count'] > 0 ? $card['stamps_count'] . ' stamps' : $card['points_balance'] . ' points')
+            . ') expires ' . date('M j', strtotime($card['expires_at'])) . '.');
         if ($card['email'] && $card['consent']) {
             [$subject, $body] = MailService::template('card_expiring', [
                 'name' => e($card['customer_name']), 'business' => e($card['business_name']),

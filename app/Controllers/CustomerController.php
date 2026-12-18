@@ -10,6 +10,7 @@ use App\Middleware\Middleware;
 use App\Services\AuditService;
 use App\Services\LoyaltyService;
 use App\Services\PlanService;
+use App\Services\PushService;
 use App\Services\QrService;
 use App\Services\WalletPassService;
 use App\Services\GeofenceService;
@@ -210,6 +211,56 @@ class CustomerController
         if ($existing) DB::update('push_subscriptions', $row, 'id=?', [(int)$existing['id']]);
         else DB::insert('push_subscriptions', $row);
         json_response(['ok' => true]);
+    }
+
+    /**
+     * "Send me a test notification" in /wallet. Sends only to the logged-in
+     * customer's own StampGrowth wallet (PWA) subscriptions — the customer
+     * id comes from the session, never from the request — and reports
+     * exactly what happened instead of a blanket "sent".
+     */
+    public function pushTest(): void
+    {
+        Csrf::guard();
+        $customer = Auth::customer();
+        if (!$customer) json_response(['ok' => false, 'status' => 'not_logged_in', 'message' => 'Please log in again, then try the test.'], 401);
+        $cid = (int)$customer['id'];
+        $recent = PushService::recentCount('wallet_test', 1, $cid);
+        if (PushService::rateLimited($recent, PushService::TEST_LIMIT_PER_HOUR)) {
+            json_response(['ok' => false, 'status' => 'rate_limited', 'sent' => 0,
+                'message' => 'That is ' . PushService::TEST_LIMIT_PER_HOUR . ' tests in an hour — please wait a bit before sending another.'], 429);
+        }
+        $result = PushService::sendDirect($cid, null, 'wallet_test',
+            'StampGrowth test notification 🔔',
+            'It works — this is how "1 stamp to your reward" will look. Tap to open your wallet.',
+            '/wallet');
+        AuditService::log('customer.push_test', null, 'customer', $cid, $result);
+        $devices = $result['devices'];
+        $sent = $result['sent'];
+        [$code, $message] = match ($result['status']) {
+            'sent' => [200, 'Sent to ' . $sent . ' device' . ($sent === 1 ? '' : 's') . ' — check your lock screen. If this phone was unlocked, it may have appeared as a banner instead.'],
+            'partial' => [200, 'Sent to ' . $sent . ' of ' . $devices . ' devices. The others did not accept it, usually because that browser subscription expired.'],
+            'no_subscription' => [409, 'No device is subscribed on this account yet. Tap "Enable lock-screen notifications" on this phone first — on iPhone, open StampGrowth from your home screen and enable it there.'],
+            'no_consent' => [403, 'Notifications are turned off for your account because you unsubscribed, so we did not send anything. You can turn them back on in the Privacy section below.'],
+            'not_configured' => [503, 'Push is not configured on the server right now, so nothing was sent. Email updates still work.'],
+            'customer_not_found' => [404, 'We could not find your customer account. Please log in again.'],
+            default => [502, 'Your device is subscribed, but the push service did not accept the test. The message is in your wallet notifications; try re-enabling notifications on this phone.'],
+        };
+        json_response(['ok' => $sent > 0, 'status' => $result['status'], 'sent' => $sent, 'devices' => $devices, 'message' => $message], $code);
+    }
+
+    /** Customer's own re-opt-in after unsubscribing (only they can do this). */
+    public function notificationsConsent(): void
+    {
+        Csrf::guard();
+        $customer = Auth::customer();
+        if (!$customer) redirect('/customer/login');
+        DB::update('customers', ['consent' => input('consent') ? 1 : 0], 'id=?', [(int)$customer['id']]);
+        AuditService::log(input('consent') ? 'customer.resubscribed' : 'customer.unsubscribed', null, 'customer', (int)$customer['id']);
+        flash('success', input('consent')
+            ? 'Notifications are back on. Enable them on this device above, then send yourself a test.'
+            : 'Notifications are off.');
+        redirect('/wallet');
     }
 
     public function notificationsJson(): void

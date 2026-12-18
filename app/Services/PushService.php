@@ -13,14 +13,24 @@ use App\Core\Env;
  */
 class PushService
 {
+    /** Direct (human-typed) lock-screen message limits. */
+    public const DIRECT_TITLE_MAX = 60;
+    public const DIRECT_BODY_MAX = 180;
+    /** Customer self-tests: generous for a phone check, useless for spam. */
+    public const TEST_LIMIT_PER_HOUR = 5;
+    /** Owner 1:1 notifications: per customer and per business, per day. */
+    public const DIRECT_LIMIT_CUSTOMER_DAY = 3;
+    public const DIRECT_LIMIT_BUSINESS_DAY = 100;
+
     /** Lock-screen notification payload (title/body/icon/badge/vibrate/deep link). */
     public static function payload(string $title, string $body, string $url = '/wallet', ?string $tag = null): array
     {
         return [
             'title' => $title,
             'body' => $body,
-            'icon' => '/assets/icon.svg',
-            'badge' => '/assets/icon.svg',
+            // Chrome/Android don't render SVG notification icons reliably.
+            'icon' => '/assets/icon-192.png',
+            'badge' => '/assets/icon-192.png',
             'vibrate' => [200, 100, 200],
             'tag' => $tag ?: 'loyaltystamp',
             'data' => ['url' => $url],
@@ -47,6 +57,14 @@ class PushService
         $public = Env::get('VAPID_PUBLIC_KEY');
         $private = Env::get('VAPID_PRIVATE_KEY');
         if (!$public || !$private) return 0; // demo mode: stored notification only
+        // One consent gate for every caller. Milestone and campaign code
+        // checked customers.consent, but the generic stamp/reward/expiry
+        // pushes didn't, so unsubscribing didn't stop lock-screen alerts.
+        // The in-app notification row is still recorded by notify().
+        try {
+            $consent = DB::scalar('SELECT consent FROM customers WHERE id=?', [$customerId]);
+            if ($consent !== null && !$consent) return 0;
+        } catch (\Throwable $e) {}
         $subs = DB::all('SELECT * FROM push_subscriptions WHERE customer_id=?', [$customerId]);
         $payload = json_encode(self::payload($title, $body, $url, $tag));
         $sent = 0;
@@ -54,6 +72,119 @@ class PushService
             if (self::sendPush($sub, $payload)) $sent++;
         }
         return $sent;
+    }
+
+    /**
+     * Validate a human-typed direct notification. Pure (no DB) so the test
+     * suite can cover it. Over-long text is rejected rather than silently
+     * truncated — the sender should know what the lock screen will show.
+     *
+     * @return array{error: ?string, title: string, body: string}
+     */
+    public static function validateMessage(string $title, string $body): array
+    {
+        $clean = fn(string $s) => trim((string)preg_replace('/\s+/u', ' ', strip_tags($s)));
+        $title = $clean($title);
+        $body = $clean($body);
+        $error = null;
+        if ($title === '') $error = 'Give the notification a title.';
+        elseif ($body === '') $error = 'Write a message for the notification.';
+        elseif (mb_strlen($title) > self::DIRECT_TITLE_MAX) {
+            $error = 'Title is too long — keep it to ' . self::DIRECT_TITLE_MAX . ' characters so it fits a lock screen.';
+        } elseif (mb_strlen($body) > self::DIRECT_BODY_MAX) {
+            $error = 'Message is too long — keep it to ' . self::DIRECT_BODY_MAX . ' characters so it fits a lock screen.';
+        }
+        return ['error' => $error, 'title' => $title, 'body' => $body];
+    }
+
+    /**
+     * Why a direct push can't go out, or null when it can. Pure, and ordered
+     * so the sender hears the most actionable reason first: consent is the
+     * customer's choice, a missing subscription is fixed on their phone,
+     * missing VAPID keys are our problem.
+     */
+    public static function preflightStatus(bool $customerExists, bool $consent, int $devices, bool $configured): ?string
+    {
+        if (!$customerExists) return 'customer_not_found';
+        if (!$consent) return 'no_consent';
+        if ($devices <= 0) return 'no_subscription';
+        if (!$configured) return 'not_configured';
+        return null;
+    }
+
+    public static function rateLimited(int $recent, int $limit): bool
+    {
+        return $recent >= $limit;
+    }
+
+    /** Outcome of an attempted send, from endpoint responses alone. */
+    public static function sendStatus(int $sent, int $devices): string
+    {
+        if ($sent <= 0) return 'failed';
+        return $sent < $devices ? 'partial' : 'sent';
+    }
+
+    public static function subscriptionCount(int $customerId): int
+    {
+        return (int)DB::scalar('SELECT COUNT(*) FROM push_subscriptions WHERE customer_id=?', [$customerId]);
+    }
+
+    /**
+     * Notifications of one type recorded in the last N hours, optionally
+     * scoped to a customer and/or a business. Direct sends only record a
+     * row when a push is actually attempted, so this counts real attempts.
+     */
+    public static function recentCount(string $type, int $hours, ?int $customerId = null, ?int $businessId = null): int
+    {
+        $where = 'type=? AND created_at >= DATE_SUB(NOW(), INTERVAL ' . max(1, $hours) . ' HOUR)';
+        $params = [$type];
+        if ($customerId !== null) { $where .= ' AND customer_id=?'; $params[] = $customerId; }
+        if ($businessId !== null) { $where .= ' AND business_id=?'; $params[] = $businessId; }
+        return (int)DB::scalar("SELECT COUNT(*) FROM notifications WHERE $where", $params);
+    }
+
+    /**
+     * Direct wallet (PWA web-push) notification with an honest, structured
+     * result — unlike notify(), which always records a row and returns a
+     * count, this refuses up front when delivery is impossible and says why.
+     * Used by the customer test button and the owner 1:1 form; tenant and
+     * rate-limit checks stay with the caller, consent is re-checked here so
+     * no caller can skip it.
+     *
+     * Native Apple/Google Wallet passes can't carry this message — pass
+     * signing is still demo-mode — so this only ever goes to the customer's
+     * StampGrowth wallet PWA subscriptions.
+     *
+     * @return array{status: string, sent: int, devices: int}
+     */
+    public static function sendDirect(int $customerId, ?int $businessId, string $type, string $title, string $body, string $url = '/wallet'): array
+    {
+        $customer = DB::one('SELECT id, consent FROM customers WHERE id=?', [$customerId]);
+        $subs = $customer
+            ? DB::all('SELECT * FROM push_subscriptions WHERE customer_id=?', [$customerId])
+            : [];
+        $blocked = self::preflightStatus((bool)$customer, !empty($customer['consent']), count($subs), self::configured());
+        if ($blocked !== null) return ['status' => $blocked, 'sent' => 0, 'devices' => count($subs)];
+
+        // Row first, like notify(): the service worker's tickle fallback
+        // fetches the latest notification, and the wallet inbox keeps the
+        // message even when a push endpoint rejects the delivery.
+        DB::insert('notifications', [
+            'business_id' => $businessId,
+            'customer_id' => $customerId,
+            'type' => $type,
+            'title' => $title,
+            'body' => $body,
+        ]);
+        // Unique tag per message so a direct note doesn't replace an unread
+        // milestone (or an earlier direct note) on the lock screen.
+        $tag = $type . '-' . time() . '-' . bin2hex(random_bytes(3));
+        $payload = json_encode(self::payload($title, $body, $url, $tag));
+        $sent = 0;
+        foreach ($subs as $sub) {
+            if (self::sendPush($sub, $payload)) $sent++;
+        }
+        return ['status' => self::sendStatus($sent, count($subs)), 'sent' => $sent, 'devices' => count($subs)];
     }
 
     public static function configured(): bool
@@ -77,7 +208,7 @@ class PushService
         $claims = self::base64Url(json_encode([
             'aud' => $aud,
             'exp' => time() + 12 * 3600,
-            'sub' => 'mailto:' . Env::get('VAPID_SUBJECT', 'admin@loyaltystamp.test'),
+            'sub' => self::vapidSubject(),
         ]));
         $signingInput = "$header.$claims";
         // VAPID private key is the raw 32-byte EC scalar, base64url-encoded.
@@ -90,6 +221,14 @@ class PushService
         // Convert DER signature to raw R||S.
         $rawSig = self::derToRaw($signature);
         return $rawSig ? $signingInput . '.' . self::base64Url($rawSig) : null;
+    }
+
+    /** VAPID sub must be a mailto: or https: URL; accept either .env shape. */
+    public static function vapidSubject(): string
+    {
+        $subject = trim((string)Env::get('VAPID_SUBJECT', 'admin@loyaltystamp.test'));
+        if (str_starts_with($subject, 'mailto:') || str_starts_with($subject, 'https://')) return $subject;
+        return 'mailto:' . $subject;
     }
 
     private static function ecPrivateKeyPem(string $rawScalar): ?string

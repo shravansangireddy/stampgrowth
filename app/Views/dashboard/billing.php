@@ -50,18 +50,18 @@ charged only when the trial ends; cancel anytime before then and you pay nothing
   <hr>
   <div class="row text-center">
     <div class="col-4"><div class="text-muted small">Locations</div><strong><?= $usage['locations_used'] ?> / <?= (int)$usage['plan']['max_locations'] < 0 ? '∞' : (int)$usage['plan']['max_locations'] ?></strong></div>
-    <div class="col-4"><div class="text-muted small">Sellers</div><strong><?= $usage['sellers_used'] ?> / <?= (int)$usage['plan']['max_sellers'] < 0 ? '∞' : (int)$usage['plan']['max_sellers'] ?></strong></div>
+    <div class="col-4"><div class="text-muted small">Staff <span class="d-block">(you don't count)</span></div><strong><?= $usage['sellers_used'] ?> / <?= (int)$usage['plan']['max_sellers'] < 0 ? '∞' : (int)$usage['plan']['max_sellers'] ?></strong></div>
     <div class="col-4"><div class="text-muted small">Customers</div><strong><?= $usage['customers'] ?></strong></div>
   </div>
   <hr>
   <div class="row align-items-center">
     <div class="col-md-8">
       <div class="text-muted small">Payment method</div>
-      <?php if (($subscription['payment_provider'] ?? '') === 'paypal' && !empty($subscription['paypal_subscription_id'])): ?>
+      <?php if (($connectedProvider ?? null) === 'paypal'): ?>
       <div class="fs-5">💙 <strong>PayPal</strong> <span class="text-muted small">(<?= e($paypalMerchantEmail) ?>)</span></div>
       <div class="small text-muted">Subscription <code><?= e($subscription['paypal_subscription_id']) ?></code>
         · status <?= e($subscription['paypal_status'] ?? $subscription['status']) ?>
-        · <a href="<?= e($paypalManageUrl) ?>" target="_blank" rel="noopener">manage at PayPal</a></div>
+        <?php if (($manageProvider ?? null) === 'paypal'): ?>· <a href="<?= e($paypalManageUrl) ?>" target="_blank" rel="noopener">manage at PayPal</a><?php endif; ?></div>
       <?php if (($subscription['status'] ?? '') === 'trialing'): ?>
       <div class="small text-muted">First charge <strong><?= e(money($trialChargeAmount ?? 0)) ?></strong> on
         <?= e(date('M j, Y', strtotime($subscription['trial_ends_at']))) ?> when your trial ends.
@@ -89,14 +89,25 @@ charged only when the trial ends; cancel anytime before then and you pay nothing
       <?php endif; ?>
     </div>
     <div class="col-md-4 text-md-end mt-2 mt-md-0">
+      <?php if (empty($hasCard) && !empty($stripeConfigured)): ?>
+      <form method="post" action="/dashboard/billing/payment-method">
+        <?= csrf_field() ?><input type="hidden" name="provider" value="stripe">
+        <button class="btn btn-primary fw-bold">💳 Add payment method via Stripe</button>
+      </form>
+      <div class="small text-muted mt-1">$0 today · card collected on Stripe's secure checkout</div>
+      <?php else: ?>
       <a class="btn btn-outline-primary" href="/dashboard/billing/payment-method"><?= !empty($hasCard) ? 'Update payment method' : 'Add payment method' ?></a>
+      <?php endif; ?>
     </div>
   </div>
   <div class="d-flex gap-2 mt-3 flex-wrap">
-    <?php if (($subscription['payment_provider'] ?? '') === 'paypal'): ?>
+    <?php /* Manage button only for a provider that's actually connected
+             AND configured — payment_provider alone defaults to 'paypal'
+             even when nothing is connected (20261217f). */ ?>
+    <?php if (($manageProvider ?? null) === 'paypal'): ?>
     <a class="btn btn-outline-primary" href="<?= e($paypalManageUrl) ?>" target="_blank" rel="noopener">Manage billing at PayPal</a>
-    <?php elseif (($subscription['payment_provider'] ?? '') === 'stripe'): ?>
-    <form method="post" action="/dashboard/billing/portal"><?= csrf_field() ?><button class="btn btn-outline-primary">Manage billing (Stripe portal)</button></form>
+    <?php elseif (($manageProvider ?? null) === 'stripe'): ?>
+    <form method="post" action="/dashboard/billing/portal"><?= csrf_field() ?><button class="btn btn-outline-primary">Manage billing at Stripe</button></form>
     <?php endif; ?>
     <?php if (empty($subscription['cancel_at_period_end']) && ($subscription['status'] ?? '') !== 'canceled'): ?>
     <?php $isTrial = ($subscription['status'] ?? '') === 'trialing'; ?>
@@ -129,7 +140,7 @@ Yearly = 2 months free.</p>
   <div class="text-muted small mb-3">$<?= e(number_format(\App\Services\CardDesignService::intervalPrice($plan, 'quarterly'),2)) ?>/quarter (save 10%) · or $<?= e(number_format((float)$plan['price_yearly'],2)) ?>/year (2 months free)</div>
   <ul class="small flex-grow-1">
     <li><?= (int)$plan['max_locations'] < 0 ? 'Unlimited locations' : (int)$plan['max_locations'] . ' location(s)' ?></li>
-    <li><?= (int)$plan['max_sellers'] < 0 ? 'Unlimited employees' : (int)$plan['max_sellers'] . ' seller profiles' ?></li>
+    <li><?= (int)$plan['max_sellers'] < 0 ? 'Unlimited employees' : (int)$plan['max_sellers'] . ' staff profiles, owner not counted' ?></li>
   </ul>
   <form method="post" action="/dashboard/billing/checkout">
     <?= csrf_field() ?><input type="hidden" name="plan_id" value="<?= (int)$plan['id'] ?>">

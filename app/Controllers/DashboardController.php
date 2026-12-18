@@ -6,11 +6,14 @@ use App\Core\Csrf;
 use App\Core\DB;
 use App\Core\View;
 use App\Middleware\Middleware;
+use App\Services\AnalyticsService;
+use App\Services\ApiKeyService;
 use App\Services\AuditService;
 use App\Services\CampaignService;
 use App\Services\LoyaltyService;
 use App\Services\PdfService;
 use App\Services\PlanService;
+use App\Services\PushService;
 use App\Services\QrService;
 use App\Services\TotpService;
 use App\Services\OnboardingService;
@@ -26,20 +29,7 @@ class DashboardController
     {
         $biz = $this->biz();
         $bid = (int)$biz['id'];
-        $kpis = [
-            'total_customers' => (int)DB::scalar('SELECT COUNT(*) FROM business_customers WHERE business_id=?', [$bid]),
-            'active_30' => (int)DB::scalar('SELECT COUNT(*) FROM business_customers WHERE business_id=? AND last_visit_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)', [$bid]),
-            'stamps_today' => (int)DB::scalar('SELECT COALESCE(SUM(quantity),0) FROM stamps WHERE business_id=? AND is_undone=0 AND DATE(created_at)=CURDATE()', [$bid]),
-            'stamps_week' => (int)DB::scalar('SELECT COALESCE(SUM(quantity),0) FROM stamps WHERE business_id=? AND is_undone=0 AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)', [$bid]),
-            'stamps_month' => (int)DB::scalar('SELECT COALESCE(SUM(quantity),0) FROM stamps WHERE business_id=? AND is_undone=0 AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)', [$bid]),
-            'rewards_redeemed' => (int)DB::scalar('SELECT COUNT(*) FROM redemptions WHERE business_id=?', [$bid]),
-            'rewards_available' => (int)DB::scalar("SELECT COUNT(*) FROM rewards WHERE business_id=? AND status='available'", [$bid]),
-        ];
-        $repeat = DB::one(
-            'SELECT COUNT(*) AS total, SUM(CASE WHEN total_visits>=2 THEN 1 ELSE 0 END) AS repeaters FROM business_customers WHERE business_id=?',
-            [$bid]
-        );
-        $kpis['repeat_rate'] = $repeat['total'] > 0 ? round(100 * (int)$repeat['repeaters'] / (int)$repeat['total'], 1) : 0;
+        $kpis = AnalyticsService::kpis($bid);
         $topStaff = DB::all(
             'SELECT u.name, COUNT(*) AS stamps FROM stamps s JOIN users u ON u.id=s.staff_id
              WHERE s.business_id=? AND s.is_undone=0 AND s.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
@@ -371,7 +361,8 @@ class DashboardController
         $customers = DB::all(
             "SELECT c.*, bc.tags, bc.notes, bc.total_visits, bc.last_visit_at, bc.joined_at,
                     (SELECT COALESCE(SUM(quantity),0) FROM stamps s WHERE s.business_id=bc.business_id AND s.customer_id=c.id AND s.is_undone=0) AS total_stamps,
-                    (SELECT COUNT(*) FROM rewards r WHERE r.business_id=bc.business_id AND r.customer_id=c.id AND r.status='available') AS available_rewards
+                    (SELECT COUNT(*) FROM rewards r WHERE r.business_id=bc.business_id AND r.customer_id=c.id AND r.status='available') AS available_rewards,
+                    (SELECT COUNT(*) FROM push_subscriptions ps WHERE ps.customer_id=c.id) AS push_devices
              FROM business_customers bc JOIN customers c ON c.id=bc.customer_id
              WHERE $where ORDER BY bc.last_visit_at DESC LIMIT 200",
             $params
@@ -411,6 +402,67 @@ class DashboardController
         } catch (\Throwable $e) {
             flash('danger', $e->getMessage());
         }
+        redirect('/dashboard/customers');
+    }
+
+    /**
+     * Send one customer a direct StampGrowth wallet (PWA) notification.
+     * Membership in *this* business is the authorization: the customer row
+     * only exists for the query when business_customers links them to the
+     * owner's active store, so an id from another tenant is simply not
+     * found. Consent and subscription checks live in PushService, and every
+     * outcome — including refusals — is audit-logged and told to the owner
+     * plainly. Native Apple/Google Wallet passes can't carry this yet
+     * (signing is demo-mode); it goes to the wallet app on their phone.
+     */
+    public function customerNotify(array $params): void
+    {
+        Csrf::guard();
+        $biz = $this->biz(); $this->writable($biz);
+        $bid = (int)$biz['id'];
+        $cid = (int)$params['id'];
+        $customer = DB::one(
+            'SELECT c.id, c.name, c.consent FROM business_customers bc JOIN customers c ON c.id=bc.customer_id
+             WHERE bc.business_id=? AND bc.customer_id=?',
+            [$bid, $cid]
+        );
+        if (!$customer) {
+            AuditService::log('customer.direct_push_denied', $bid, 'customer', $cid, ['reason' => 'not_a_member_of_this_business']);
+            flash('danger', 'That customer does not belong to ' . $biz['name'] . ', so nothing was sent.');
+            redirect('/dashboard/customers');
+        }
+        $message = PushService::validateMessage((string)input('title'), (string)input('message'));
+        if ($message['error'] !== null) {
+            flash('danger', $message['error']);
+            redirect('/dashboard/customers');
+        }
+        if (PushService::rateLimited(PushService::recentCount('direct', 24, $cid, $bid), PushService::DIRECT_LIMIT_CUSTOMER_DAY)) {
+            flash('warning', $customer['name'] . ' has already had ' . PushService::DIRECT_LIMIT_CUSTOMER_DAY
+                . ' direct notifications from you in the last 24 hours. The limit keeps customers from turning notifications off altogether — try again tomorrow.');
+            redirect('/dashboard/customers');
+        }
+        if (PushService::rateLimited(PushService::recentCount('direct', 24, null, $bid), PushService::DIRECT_LIMIT_BUSINESS_DAY)) {
+            flash('warning', 'Your shop has reached ' . PushService::DIRECT_LIMIT_BUSINESS_DAY
+                . ' direct notifications in 24 hours. For a message to many customers, use a campaign instead.');
+            redirect('/dashboard/customers');
+        }
+        $result = PushService::sendDirect($cid, $bid, 'direct', $message['title'], $message['body'], '/wallet');
+        AuditService::log('customer.direct_push', $bid, 'customer', $cid,
+            $result + ['title' => $message['title']]);
+        $name = $customer['name'];
+        [$flashType, $flashMessage] = match ($result['status']) {
+            'sent' => ['success', 'Notification sent to ' . $name . ' — accepted by '
+                . $result['sent'] . ' device' . ($result['sent'] === 1 ? '' : 's') . '.'],
+            'partial' => ['warning', 'Notification reached ' . $result['sent'] . ' of ' . $result['devices']
+                . ' of ' . $name . "'s devices. The rest did not accept it, usually an expired browser subscription."],
+            'no_subscription' => ['warning', $name . ' has not enabled wallet notifications on any device yet, so nothing was sent. '
+                . 'They can turn them on in their StampGrowth wallet — on iPhone that means opening it from the home screen first.'],
+            'no_consent' => ['warning', $name . ' unsubscribed from notifications, so nothing was sent. Only they can turn them back on.'],
+            'not_configured' => ['danger', 'Push is not configured on the server right now, so nothing was sent.'],
+            default => ['danger', 'The push service did not accept the notification for ' . $name
+                . '. It is saved in their wallet notifications, but their lock screen will not show it — their subscription may have expired.'],
+        };
+        flash($flashType, $flashMessage);
         redirect('/dashboard/customers');
     }
 
@@ -623,14 +675,18 @@ class DashboardController
         $biz = $this->biz(); $this->writable($biz);
         Middleware::guardFeature((int)$biz['id'], 'api_access', 'REST API access');
         $raw = 'ls_live_' . bin2hex(random_bytes(24));
-        DB::insert('api_keys', [
+        $scopes = ApiKeyService::parseScopes((array)($_POST['scopes'] ?? []));
+        if (!$scopes) $scopes = ['analytics']; // safest useful default
+        $row = [
             'business_id' => (int)$biz['id'],
             'name' => trim((string)input('name')) ?: 'API key',
             'key_hash' => hash('sha256', $raw),
             'key_prefix' => substr($raw, 0, 12),
-        ]);
+        ];
+        if (ApiKeyService::hasScopesColumn()) $row['scopes'] = implode(',', $scopes);
+        DB::insert('api_keys', $row);
         $_SESSION['new_api_key'] = $raw; // shown once
-        AuditService::log('api_key.created', (int)$biz['id']);
+        AuditService::log('api_key.created', (int)$biz['id'], null, null, ['scopes' => $scopes]);
         flash('success', 'API key created. Copy it now — it will not be shown again.');
         redirect('/dashboard/api-keys');
     }

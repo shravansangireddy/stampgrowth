@@ -115,7 +115,7 @@ class AuthController
 
     public function signupForm(): void
     {
-        View::render('auth/signup', ['title' => 'Start your free trial — StampGrowth']);
+        View::render('auth/signup', ['title' => 'Start Your 14-Day Free Trial | StampGrowth', 'metaDescription' => 'Set up a digital stamp card for your shop in minutes. $0 today, charged only if you stay past the 14-day trial. Cancel anytime.']);
     }
 
     /** Step 1 of onboarding: create the owner account, then continue the wizard. */
@@ -223,61 +223,130 @@ class AuthController
     // ---------- Customer passwordless (OTP + magic link) ----------
     public function customerLoginForm(): void
     {
-        View::render('auth/customer_login', ['title' => 'Customer log in']);
+        View::render('auth/customer_login', ['title' => 'Customer log in', 'email' => $_SESSION['otp_email'] ?? '']);
     }
 
+    /**
+     * Issue a login code + magic link. Also serves the verify page's resend
+     * button, so the email may come from the session alone.
+     *
+     * 20261217d, after "still not receiving OTP": this used to flash
+     * "we sent your code" no matter what the mail server did, had no resend
+     * at all (the link just went back to an empty login form), and put no
+     * limit on requests — so a customer who didn't see the first email kept
+     * asking, each request quietly invalidated the code before it because
+     * verify only accepted the newest one, and the delayed emails that did
+     * arrive were already dead. Now delivery is checked and reported
+     * honestly, a 45-second cooldown protects the code already in flight,
+     * and verify accepts any code that's still within its window.
+     */
     public function sendOtp(): void
     {
         Csrf::guard();
-        $email = strtolower(trim((string)input('email')));
+        $email = strtolower(trim((string)input('email', '')));
+        if ($email === '') $email = strtolower(trim((string)($_SESSION['otp_email'] ?? '')));
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             flash('danger', 'Please enter a valid email address.');
             redirect('/customer/login');
         }
+        $_SESSION['otp_email'] = $email;
+        $recent = DB::one(
+            "SELECT COUNT(*) AS n, MAX(created_at) AS last_at FROM otp_codes
+             WHERE email=? AND purpose='login' AND created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR)",
+            [$email]
+        );
+        $lastAge = !empty($recent['last_at']) ? time() - strtotime((string)$recent['last_at']) : PHP_INT_MAX;
+        if ($lastAge < 45) {
+            flash('info', 'A code for ' . $email . ' was just sent, and it stays valid for 15 minutes. Give it a moment and check Spam or Promotions — you can ask for another in ' . max(1, 45 - $lastAge) . ' seconds.');
+            redirect('/customer/login/verify');
+        }
+        if ((int)($recent['n'] ?? 0) >= 10) {
+            flash('danger', 'Too many codes requested for ' . $email . ' in the last hour. The most recent code still works for 15 minutes from when it was sent; please wait a little before asking for another.');
+            redirect('/customer/login/verify');
+        }
         $code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
         DB::insert('otp_codes', [
             'email' => $email, 'code_hash' => hash('sha256', $code), 'purpose' => 'login',
-            'expires_at' => date('Y-m-d H:i:s', time() + 600),
+            'expires_at' => date('Y-m-d H:i:s', time() + 900),
         ]);
         $magic = bin2hex(random_bytes(32));
         DB::insert('otp_codes', [
             'email' => $email, 'code_hash' => hash('sha256', $magic), 'purpose' => 'magic_link',
             'expires_at' => date('Y-m-d H:i:s', time() + 900),
         ]);
+        $magicUrl = app_url('customer/magic?token=' . $magic . '&email=' . urlencode($email));
         [$subject, $body] = MailService::template('otp_login', [
             'code' => $code,
-            'magic_url' => app_url('customer/magic?token=' . $magic . '&email=' . urlencode($email)),
+            'magic_url' => $magicUrl,
+            // Fallbacks, so a missing template row can never send an empty email.
+            'subject' => 'Your StampGrowth code: ' . $code,
+            'body' => '<p>Your one-time code is <strong>' . $code . '</strong> (valid 15 minutes).</p>'
+                . '<p>Or tap this magic link: <a href="' . e($magicUrl) . '">Open my cards</a></p>',
         ]);
-        MailService::queueAndSend($email, $subject, $body, '', 'otp');
-        $_SESSION['otp_email'] = $email;
+        // Seeded template still says 10 minutes; codes now live for 15.
+        $body = str_replace('valid 10 minutes', 'valid 15 minutes', $body);
+        $result = MailService::queueAndSendResult($email, $subject, $body, '', 'otp');
+        $_SESSION['otp_sent_at'] = time();
         if (is_demo_mode()) {
-            flash('info', "Demo mode: your one-time code is $code (also queued by email). Magic link: " . app_url('customer/magic?token=' . $magic . '&email=' . urlencode($email)));
+            flash('info', "Demo mode: your one-time code is $code (also queued by email). Magic link: " . $magicUrl);
+        } elseif ($result['sent']) {
+            [$from] = MailService::sender();
+            flash('success', 'We sent a 6-digit code to ' . $email . ' from ' . $from . '. It works for 15 minutes — check Spam or Promotions if you don\'t see it within a minute.');
         } else {
-            flash('success', 'We sent a 6-digit code and a magic link to ' . $email . '.');
+            // The code exists and the email is queued for the cron retry, but
+            // saying "sent" here is exactly what left customers refreshing
+            // an inbox for a message the mail server never accepted.
+            flash('danger', 'Your code is ready, but our email service didn\'t accept the message just now. We\'ll retry automatically within a few minutes — or wait a minute and tap "Resend code".');
         }
         redirect('/customer/login/verify');
     }
 
     public function verifyOtpForm(): void
     {
-        View::render('auth/customer_verify', ['title' => 'Enter your code', 'email' => $_SESSION['otp_email'] ?? '']);
+        $email = (string)($_SESSION['otp_email'] ?? '');
+        $cooldown = 0;
+        if ($email !== '') {
+            $last = DB::scalar("SELECT MAX(created_at) FROM otp_codes WHERE email=? AND purpose='login'", [$email]);
+            if ($last) $cooldown = max(0, 45 - (time() - strtotime((string)$last)));
+        }
+        [$from] = MailService::sender();
+        View::render('auth/customer_verify', [
+            'title' => 'Enter your code', 'email' => $email,
+            'cooldown' => $cooldown, 'from' => $from,
+        ]);
     }
 
     public function verifyOtp(): void
     {
         Csrf::guard();
-        $email = strtolower(trim((string)input('email')));
-        $code = trim((string)input('code'));
-        $row = DB::one(
-            "SELECT * FROM otp_codes WHERE email=? AND purpose='login' AND used_at IS NULL AND expires_at>NOW() ORDER BY id DESC LIMIT 1",
+        $email = strtolower(trim((string)input('email', '')));
+        if ($email === '') $email = strtolower(trim((string)($_SESSION['otp_email'] ?? '')));
+        $code = preg_replace('/\D+/', '', (string)input('code'));
+        // Any code still inside its window counts, not only the newest:
+        // email can arrive out of order, and a resend shouldn't kill the
+        // code the customer is looking at. Success burns them all.
+        $rows = DB::all(
+            "SELECT * FROM otp_codes WHERE email=? AND purpose='login' AND used_at IS NULL AND expires_at>NOW() ORDER BY id DESC LIMIT 5",
             [$email]
         );
-        if (!$row || (int)$row['attempts'] >= 5 || !hash_equals($row['code_hash'], hash('sha256', $code))) {
-            if ($row) DB::query('UPDATE otp_codes SET attempts=attempts+1 WHERE id=?', [(int)$row['id']]);
-            flash('danger', 'Invalid or expired code.');
+        if (!$rows) {
+            flash('danger', 'That code has expired, or there isn\'t a current code for ' . $email . '. Tap "Resend code" and we\'ll email a fresh one.');
             redirect('/customer/login/verify');
         }
-        DB::update('otp_codes', ['used_at' => date('Y-m-d H:i:s')], 'id=?', [(int)$row['id']]);
+        if ((int)$rows[0]['attempts'] >= 5) {
+            flash('danger', 'Too many incorrect tries for this code. Tap "Resend code" to get a fresh one.');
+            redirect('/customer/login/verify');
+        }
+        $match = null;
+        foreach ($rows as $row) {
+            if (hash_equals((string)$row['code_hash'], hash('sha256', $code))) { $match = $row; break; }
+        }
+        if (!$match) {
+            DB::query('UPDATE otp_codes SET attempts=attempts+1 WHERE id=?', [(int)$rows[0]['id']]);
+            flash('danger', 'That code doesn\'t match. Check the digits in the newest email from us, or tap "Resend code".');
+            redirect('/customer/login/verify');
+        }
+        DB::query("UPDATE otp_codes SET used_at=NOW() WHERE email=? AND purpose IN ('login','magic_link') AND used_at IS NULL", [$email]);
         $this->loginCustomer($email);
         $_SESSION['_ga_event'] = ['name' => 'login', 'params' => ['method' => 'customer_otp']];
         redirect('/wallet');

@@ -61,15 +61,19 @@ class GrowthController
         $feature = (string)input('feature', 'advanced_stats');
         if (!isset(UpgradePromptService::FEATURE_LABEL[$feature])) $feature = 'advanced_stats';
         UpgradePromptService::logShown((int)$biz['id'], $feature, 'upgrade_page');
-        $suggested = DB::one('SELECT * FROM plans WHERE slug=?', [UpgradePromptService::suggestedPlanSlug($feature)]);
+        $plans = DB::all('SELECT * FROM plans WHERE is_active=1 ORDER BY sort_order');
+        $subscription = PlanService::subscription((int)$biz['id']);
+        $usage = PlanService::usage((int)$biz['id']);
+        $currentPlanId = (int)($subscription['plan_id'] ?? $usage['plan']['id'] ?? 0);
+        $suggested = UpgradePromptService::suggestedPlan($plans, $feature, $currentPlanId);
         View::render('dashboard/upgrade', [
             'title' => 'Upgrade to unlock ' . UpgradePromptService::FEATURE_LABEL[$feature],
             'business' => $biz, 'feature' => $feature,
             'label' => UpgradePromptService::FEATURE_LABEL[$feature],
+            'blurb' => UpgradePromptService::FEATURE_BLURB[$feature] ?? null,
             'suggestedPlan' => $suggested,
-            'plans' => DB::all('SELECT * FROM plans WHERE is_active=1 ORDER BY sort_order'),
-            'subscription' => PlanService::subscription((int)$biz['id']),
-            'usage' => PlanService::usage((int)$biz['id']),
+            'plans' => $plans,
+            'subscription' => $subscription, 'usage' => $usage,
         ], 'layouts/app');
     }
 
@@ -79,7 +83,10 @@ class GrowthController
         $biz = $this->biz();
         $feature = (string)input('feature', 'advanced_stats');
         UpgradePromptService::logClick((int)$biz['id'], $feature);
-        $planSlug = UpgradePromptService::suggestedPlanSlug($feature);
+        $plans = DB::all('SELECT * FROM plans WHERE is_active=1 ORDER BY sort_order');
+        $sub = PlanService::subscription((int)$biz['id']);
+        $suggested = UpgradePromptService::suggestedPlan($plans, $feature, (int)($sub['plan_id'] ?? 0));
+        $planSlug = $suggested['slug'] ?? UpgradePromptService::suggestedPlanSlug($feature);
         redirect('/dashboard/billing?plan=' . urlencode($planSlug) . '&from=upgrade_prompt');
     }
 
@@ -588,6 +595,7 @@ class GrowthController
             'design' => \App\Services\CardDesignService::design($biz),
             'card' => $card,
             'customer' => $customer,
+            'vapidPublicKey' => Env::get('VAPID_PUBLIC_KEY', ''),
         ], 'layouts/wallet');
     }
 

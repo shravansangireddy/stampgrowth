@@ -1,20 +1,13 @@
 <?php use App\Services\CardDesignService; use App\Services\QrService; ?>
 <h1 class="h3 fw-bold">Hi <?= e(explode(' ', $customer['name'])[0]) ?> 👋</h1>
 <p class="text-muted">Show this QR at the counter to collect stamps. It refreshes every 60 seconds.</p>
+<?php \App\Core\View::partial('partials/push_optin', ['vapidPublicKey' => $vapidPublicKey ?? '', 'pushShowOn' => true, 'pushTestButton' => true]); ?>
 <div class="card border-0 shadow-sm text-center p-4 mb-4">
   <div id="wallet-qr"><?= QrService::img($qrToken, 240, 'My loyalty QR') ?></div>
   <div class="small text-muted mt-2">Your personal stamp QR · refreshes in <span id="qr-countdown">60</span>s</div>
   <div class="d-flex gap-2 justify-content-center mt-3 flex-wrap">
-    <button class="btn btn-outline-primary btn-sm" id="install-btn" hidden>📲 Install app</button>
-    <button class="btn btn-primary btn-sm" id="push-btn">🔔 Enable lock-screen notifications</button>
     <button class="btn btn-outline-secondary btn-sm" id="nearby-btn">📍 Check nearby rewards</button>
   </div>
-  <p class="small text-muted mt-3 mb-0" id="push-help">
-    Get a lock-screen alert at <strong>1 stamp to your reward</strong> and when <strong>your reward is ready</strong>.<br>
-    <strong>Android:</strong> tap Enable notifications and allow.<br>
-    <strong>iPhone:</strong> add this page to your Home Screen first (Share → Add to Home Screen), open it from there, then tap Enable —
-    or add your card to Apple Wallet below and pass updates will alert you.
-  </p>
   <div id="nearby-result" class="mt-2"></div>
 </div>
 
@@ -117,6 +110,15 @@
 <div class="card border-0 shadow-sm"><div class="card-body">
   <h2 class="h6 fw-bold">Privacy</h2>
   <p class="small text-muted">Export or delete everything we hold about you (GDPR/CCPA).</p>
+  <?php if (empty($customer['consent'])): ?>
+  <div class="alert alert-light border small">
+    🔕 Notifications are <strong>off</strong> for your account because you unsubscribed, so stamp and reward alerts will not reach your phone.
+    <form method="post" action="/wallet/notifications-consent" class="mt-2">
+      <?= csrf_field() ?><input type="hidden" name="consent" value="1">
+      <button class="btn btn-primary btn-sm">Turn notifications back on</button>
+    </form>
+  </div>
+  <?php endif; ?>
   <form method="post" action="/wallet/geofence-consent" class="mb-3">
     <?= csrf_field() ?>
     <div class="form-check">
@@ -150,41 +152,6 @@ setInterval(function () {
   }
 }, 1000);
 
-var deferredPrompt = null;
-window.addEventListener('beforeinstallprompt', function (e) {
-  e.preventDefault(); deferredPrompt = e;
-  document.getElementById('install-btn').hidden = false;
-});
-document.getElementById('install-btn').addEventListener('click', function () {
-  if (deferredPrompt) deferredPrompt.prompt();
-});
-
-if ('Notification' in window && Notification.permission === 'granted' && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); })
-    .then(function (sub) { if (sub) document.getElementById('push-btn').textContent = '\uD83D\uDD14 Notifications on'; })
-    .catch(function () {});
-}
-document.getElementById('push-btn').addEventListener('click', function () {
-  if (!('serviceWorker' in navigator) || !('PushManager' in window)) { alert('Push is not supported here. On iPhone, add this page to your Home Screen (Share \u2192 Add to Home Screen) and open it from there, or add your card to Apple Wallet. Email notifications still work.'); return; }
-  Notification.requestPermission().then(function (permission) {
-    if (permission !== 'granted') { alert('Notifications were not enabled.'); return; }
-    navigator.serviceWorker.ready.then(function (reg) {
-      var vapid = '<?= e($vapidPublicKey) ?>';
-      if (!vapid) { alert('Push notifications are being set up — please try again in a few minutes. Email notifications still work.'); return Promise.reject(new Error('push-not-configured')); }
-      var options = { userVisibleOnly: true };
-      if (vapid) {
-        var padding = '='.repeat((4 - vapid.length % 4) % 4);
-        var raw = atob((vapid + padding).replace(/-/g, '+').replace(/_/g, '/'));
-        options.applicationServerKey = Uint8Array.from(raw.split('').map(function(c){return c.charCodeAt(0);}));
-      }
-      return reg.pushManager.subscribe(options);
-    }).then(function (sub) {
-      return fetch('/wallet/push-subscribe', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(sub) });
-    }).then(function () { document.getElementById('push-btn').textContent = '\uD83D\uDD14 Notifications on'; alert('Notifications enabled! Watch your lock screen at 1 stamp to your reward.'); })
-      .catch(function (err) { if (err.message !== 'push-not-configured') alert('Could not enable push: ' + err.message + ' (email notifications still work)'); });
-  });
-});
-
 document.getElementById('nearby-btn').addEventListener('click', function () {
   if (!navigator.geolocation) { alert('Geolocation is not available.'); return; }
   navigator.geolocation.getCurrentPosition(function (pos) {
@@ -192,7 +159,7 @@ document.getElementById('nearby-btn').addEventListener('click', function () {
       .then(function(r){return r.json();})
       .then(function(d){
         var box = document.getElementById('nearby-result');
-        if (!d.nearby || !d.nearby.length) { box.innerHTML = '<div class="alert alert-light border small">No participating shops within 500m right now.</div>'; return; }
+        if (!d.nearby || !d.nearby.length) { box.innerHTML = '<div class="alert alert-light border small">No participating shops nearby right now.</div>'; return; }
         box.innerHTML = d.nearby.map(function(n){
           var note = n.push_sent ? ' · notification sent 🔔' : '';
           return '<div class="alert alert-success small">📍 ' + n.message + ' (' + n.distance_km + ' km)' + note + '</div>';
@@ -200,4 +167,19 @@ document.getElementById('nearby-btn').addEventListener('click', function () {
       });
   }, function () { alert('Location permission denied.'); });
 });
+
+// Nearby nudge without the button tap: browsers don't allow background
+// geolocation, so the honest best is checking whenever an opted-in
+// customer opens their wallet — only if location permission was already
+// granted, never with a fresh prompt.
+<?php if (!empty($customer['geofence_consent'])): ?>
+if (navigator.geolocation && navigator.permissions) {
+  navigator.permissions.query({name: 'geolocation'}).then(function (p) {
+    if (p.state !== 'granted') return;
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      fetch('/wallet/nearby?lat=' + pos.coords.latitude + '&lng=' + pos.coords.longitude).catch(function () {});
+    }, function () {}, {maximumAge: 300000, timeout: 8000});
+  }).catch(function () {});
+}
+<?php endif; ?>
 </script>

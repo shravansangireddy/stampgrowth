@@ -27,6 +27,10 @@ use App\Services\MyStoresService;
 use App\Services\TrialBillingService;
 use App\Services\PayPalService;
 use App\Services\WinbackService;
+use App\Services\ApiKeyService;
+use App\Services\AnalyticsService;
+use App\Controllers\McpController;
+use App\Services\UpgradePromptService;
 
 $passed = 0;
 $failed = 0;
@@ -247,6 +251,19 @@ check('points 100% = reward ready', MilestoneService::detect(90, 10, 100, 'point
 check('points jump past both = ready only', MilestoneService::detect(80, 20, 100, 'points') === [MilestoneService::READY]);
 check('points below threshold quiet', MilestoneService::detect(50, 10, 100, 'points') === []);
 check('milestone dedupe key', MilestoneService::dedupeKey(7, MilestoneService::NEAR) === 'card7:near_reward');
+check('points cycle 2 gets its own dedupe key',
+    MilestoneService::dedupeKey(7, MilestoneService::NEAR, 1) === 'card7:near_reward:c1'
+    && MilestoneService::dedupeKey(7, MilestoneService::READY, 2) === 'card7:reward_ready:c2');
+check('rollover remainder 9 of 10 is near for the fresh card',
+    MilestoneService::detect(0, 9, 10) === [MilestoneService::NEAR]);
+check('2-stamp card: near at 1, ready at 2',
+    MilestoneService::detect(0, 1, 2) === [MilestoneService::NEAR]
+    && MilestoneService::detect(1, 1, 2) === [MilestoneService::READY]);
+check('points near copy is not stamp copy',
+    MilestoneService::title(MilestoneService::NEAR, 'points') === 'Almost to your reward'
+    && str_contains(MilestoneService::body(MilestoneService::NEAR, 'Scoop', 'Free scoop', null, 'points', 8), '8 points'));
+check('empty slow hours is never slow',
+    \App\Services\GeofenceService::inSlowHours([], time()) === false);
 check('milestone titles', MilestoneService::title(MilestoneService::NEAR) === '1 stamp to your reward'
     && MilestoneService::title(MilestoneService::READY) === 'Your reward is ready');
 check('milestone body includes code', str_contains(
@@ -255,7 +272,7 @@ check('milestone body includes code', str_contains(
 echo "Web push payload + encryption\n";
 $pushPayload = PushService::payload('1 stamp to your reward', 'One more visit!', '/wallet', 'milestone_near_reward');
 check('push payload lock-screen fields', $pushPayload['title'] === '1 stamp to your reward'
-    && $pushPayload['icon'] === '/assets/icon.svg' && $pushPayload['badge'] === '/assets/icon.svg'
+    && $pushPayload['icon'] === '/assets/icon-192.png' && $pushPayload['badge'] === '/assets/icon-192.png'
     && $pushPayload['vibrate'] === [200, 100, 200] && $pushPayload['data']['url'] === '/wallet'
     && $pushPayload['tag'] === 'milestone_near_reward');
 if (function_exists('openssl_pkey_new')) {
@@ -842,6 +859,276 @@ check('win-back routes registered',
     && str_contains($routesPhp, "'/dashboard/automations/winback/settings'")
     && str_contains($routesPhp, "'/staff/promo'")
     && str_contains($routesPhp, "'/webhooks/sms/inbound'"));
+
+echo "Direct wallet push: validation\n";
+$dpOk = PushService::validateMessage('Daily Grind', 'Your free coffee is waiting ☕');
+check('normal title/message accepted', $dpOk['error'] === null && $dpOk['title'] === 'Daily Grind');
+check('empty title rejected', PushService::validateMessage('  ', 'hello')['error'] !== null);
+check('empty message rejected', PushService::validateMessage('Hi', " \n ")['error'] !== null);
+check('60-char title allowed, 61 rejected (not truncated)',
+    PushService::validateMessage(str_repeat('a', 60), 'm')['error'] === null
+    && PushService::validateMessage(str_repeat('a', 61), 'm')['error'] !== null);
+check('180-char message allowed, 181 rejected',
+    PushService::validateMessage('t', str_repeat('a', 180))['error'] === null
+    && PushService::validateMessage('t', str_repeat('a', 181))['error'] !== null);
+check('emoji counted as characters, not bytes',
+    PushService::validateMessage('t', str_repeat('☕', 180))['error'] === null);
+check('HTML stripped + whitespace collapsed for lock screen',
+    PushService::validateMessage('<b>Hi</b>', "free\n\n  coffee <script>x</script>today")['body'] === 'free coffee xtoday');
+
+echo "Direct wallet push: consent / subscription / config preflight\n";
+check('missing customer refused', PushService::preflightStatus(false, true, 1, true) === 'customer_not_found');
+check('unsubscribed customer refused even with devices', PushService::preflightStatus(true, false, 2, true) === 'no_consent');
+check('consent without a device is no_subscription, not sent', PushService::preflightStatus(true, true, 0, true) === 'no_subscription');
+check('missing VAPID reported as not_configured', PushService::preflightStatus(true, true, 1, false) === 'not_configured');
+check('consent beats missing config (most actionable first)', PushService::preflightStatus(true, false, 0, false) === 'no_consent');
+check('consent + device + keys may send', PushService::preflightStatus(true, true, 1, true) === null);
+check('endpoint outcomes: sent / partial / failed',
+    PushService::sendStatus(2, 2) === 'sent' && PushService::sendStatus(1, 2) === 'partial'
+    && PushService::sendStatus(0, 2) === 'failed');
+
+echo "Direct wallet push: rate limits\n";
+check('test button allows 5th in an hour, blocks 6th',
+    !PushService::rateLimited(4, PushService::TEST_LIMIT_PER_HOUR)
+    && PushService::rateLimited(5, PushService::TEST_LIMIT_PER_HOUR));
+check('owner allows 3rd direct to a customer in 24h, blocks 4th',
+    !PushService::rateLimited(2, PushService::DIRECT_LIMIT_CUSTOMER_DAY)
+    && PushService::rateLimited(3, PushService::DIRECT_LIMIT_CUSTOMER_DAY));
+check('business daily direct cap enforced',
+    PushService::rateLimited(100, PushService::DIRECT_LIMIT_BUSINESS_DAY));
+
+echo "Direct wallet push: authorization wiring\n";
+$dashPhp = file_get_contents(__DIR__ . '/../app/Controllers/DashboardController.php');
+$custPhp = file_get_contents(__DIR__ . '/../app/Controllers/CustomerController.php');
+$pushPhp = file_get_contents(__DIR__ . '/../app/Services/PushService.php');
+$notifyFn = substr($dashPhp, strpos($dashPhp, 'function customerNotify'));
+$notifyFn = substr($notifyFn, 0, strpos($notifyFn, 'function undoStamp'));
+check('owner notify requires CSRF + owner + writable business',
+    str_contains($notifyFn, 'Csrf::guard()') && str_contains($notifyFn, '$this->biz()')
+    && str_contains($notifyFn, '$this->writable($biz)'));
+check('tenant isolation: customer must be a member of the active business',
+    str_contains($notifyFn, 'FROM business_customers bc JOIN customers c')
+    && str_contains($notifyFn, 'WHERE bc.business_id=? AND bc.customer_id=?')
+    && str_contains($notifyFn, '[$bid, $cid]'));
+check('cross-tenant attempt refused + audit-logged before any send',
+    strpos($notifyFn, 'customer.direct_push_denied') < strpos($notifyFn, 'PushService::sendDirect'));
+check('owner send is audit-logged with its real outcome',
+    str_contains($notifyFn, "AuditService::log('customer.direct_push'"));
+$testFn = substr($custPhp, strpos($custPhp, 'function pushTest'));
+$testFn = substr($testFn, 0, strpos($testFn, 'function notificationsConsent'));
+check('wallet test requires CSRF and a logged-in customer',
+    str_contains($testFn, 'Csrf::guard()') && str_contains($testFn, 'Auth::customer()'));
+check('wallet test can only target the session customer (no id from request)',
+    str_contains($testFn, "\$cid = (int)\$customer['id']")
+    && !str_contains($testFn, "input('customer") && !str_contains($testFn, '$_GET') && !str_contains($testFn, '$_POST'));
+check('test notification deep-links to /wallet', str_contains($testFn, "'/wallet')"));
+check('sendDirect re-checks consent server-side for every caller',
+    str_contains($pushPhp, 'SELECT id, consent FROM customers WHERE id=?')
+    && str_contains($pushPhp, 'preflightStatus((bool)$customer'));
+check('blocked direct push records no notification row (no fake success)',
+    strpos($pushPhp, "if (\$blocked !== null) return") < strpos($pushPhp, "DB::insert('notifications'", strpos($pushPhp, 'function sendDirect')));
+check('direct push routes registered',
+    str_contains($routesPhp, "'/wallet/push-test'")
+    && str_contains($routesPhp, "'/dashboard/customers/{id}/notify'")
+    && str_contains($routesPhp, "'/wallet/notifications-consent'"));
+
+
+echo "OTP email delivery (20261217d)\n";
+$mailPhp = file_get_contents(__DIR__ . '/../app/Services/MailService.php');
+$authPhp = file_get_contents(__DIR__ . '/../app/Controllers/AuthController.php');
+check('MAIL_HOST without PHPMailer uses authenticated SMTP, not mail()',
+    str_contains($mailPhp, "elseif (Env::get('MAIL_HOST'))")
+    && str_contains($mailPhp, 'self::smtpSend($row, $from, $fromName)'));
+check('SMTP client does STARTTLS + AUTH LOGIN and checks reply codes',
+    str_contains($mailPhp, "'STARTTLS'") && str_contains($mailPhp, "'AUTH LOGIN'")
+    && str_contains($mailPhp, 'stream_socket_enable_crypto')
+    && str_contains($mailPhp, 'smtpExpect($fp, [250], \'message\')'));
+check('SMTP errors carry server text only (no credentials, no code/body)',
+    !str_contains($mailPhp, 'error_log($command') && !str_contains($mailPhp, "$pass .")
+    && str_contains($mailPhp, "type=' . (\$relatedType ?? 'mail')"));
+check('SMTP refusal falls back to mail() and records why',
+    str_contains($mailPhp, 'SMTP failed, mail() fallback used')
+    && str_contains($mailPhp, "'last_error' => \$fallbackNote"));
+check('OTP send reports real delivery instead of always claiming sent',
+    str_contains($authPhp, 'queueAndSendResult($email, $subject, $body')
+    && str_contains($authPhp, "elseif (\$result['sent'])")
+    && str_contains($authPhp, 'didn\'t accept the message'));
+check('urgent mail retried immediately and due again in a minute',
+    str_contains($mailPhp, "$urgent ? 2 : 1")
+    && str_contains($mailPhp, "related_type IN ('otp','password_reset')"));
+check('resend cooldown protects the code in flight; hourly cap exists',
+    str_contains($authPhp, '$lastAge < 45') && str_contains($authPhp, '>= 10')
+    && str_contains($routesPhp, "'/customer/login/resend'"));
+check('verify accepts any unexpired code, then burns them all',
+    str_contains($authPhp, 'LIMIT 5') && str_contains($authPhp, 'foreach ($rows as $row)')
+    && str_contains($authPhp, "purpose IN ('login','magic_link')"));
+check('codes live 15 minutes and the email says so',
+    substr_count($authPhp, 'time() + 900') >= 2
+    && str_contains($authPhp, "'valid 10 minutes', 'valid 15 minutes'"));
+check('missing OTP template cannot send an empty email',
+    str_contains($authPhp, "'subject' => 'Your StampGrowth code: '"));
+
+echo "MCP read-only analytics (20261217e)\n";
+check('protocol negotiation echoes known versions, else latest',
+    McpController::negotiateVersion('2025-03-26') === '2025-03-26'
+    && McpController::negotiateVersion('2024-11-05') === '2024-11-05'
+    && McpController::negotiateVersion('1999-01-01') === '2025-06-18'
+    && McpController::negotiateVersion(null) === '2025-06-18');
+$tools = McpController::tools();
+check('seven read-only tools, all annotated readOnly + non-destructive',
+    count($tools) === 7
+    && !array_filter($tools, fn($t) => empty($t['annotations']['readOnlyHint']) || !empty($t['annotations']['destructiveHint'])));
+check('no write tool exists (stamps/redeem/send stay in the dashboard)',
+    !preg_match('/stamp|redeem|send|create|update|delete/i', implode(' ', array_column($tools, 'name'))));
+check('every tool has a closed object input schema',
+    !array_filter($tools, fn($t) => ($t['inputSchema']['type'] ?? '') !== 'object'
+        || ($t['inputSchema']['additionalProperties'] ?? true) !== false));
+check('scopes parse cleanly and junk is dropped',
+    ApiKeyService::parseScopes('analytics, customers_pii,root,analytics') === ['analytics', 'customers_pii']);
+check('full satisfies everything; analytics cannot stamp',
+    ApiKeyService::hasScope(['full'], 'staff')
+    && !ApiKeyService::hasScope(['analytics'], 'staff')
+    && !ApiKeyService::hasScope(['analytics'], 'customers_pii')
+    && ApiKeyService::hasScope([], 'staff')); // legacy row
+check('PII masking keeps shape, hides identity',
+    AnalyticsService::maskEmail('sarah@example.com') === 's***@example.com'
+    && AnalyticsService::maskPhone('(704) 555-1234') === '***-***-1234'
+    && AnalyticsService::maskEmail('') === null);
+$masked = AnalyticsService::presentCustomer(
+    ['id' => '7', 'name' => 'Sarah', 'email' => 'sarah@example.com', 'phone' => '7045551234',
+     'birthday' => '1990-01-01', 'unsubscribe_token' => 'secret', 'total_visits' => '9'], false);
+check('masked customer drops birthday + token, casts numbers',
+    $masked['email'] === 's***@example.com' && !isset($masked['birthday'])
+    && !isset($masked['unsubscribe_token']) && $masked['total_visits'] === 9);
+check('pii scope still never leaks the unsubscribe token',
+    !isset(AnalyticsService::presentCustomer(['unsubscribe_token' => 'x', 'email' => 'a@b.co'], true)['unsubscribe_token']));
+
+$mcpPhp = file_get_contents(__DIR__ . '/../app/Controllers/McpController.php');
+$apiPhp = file_get_contents(__DIR__ . '/../app/Controllers/ApiController.php');
+$anPhp = file_get_contents(__DIR__ . '/../app/Services/AnalyticsService.php');
+check('MCP requires Bearer key + analytics scope before dispatch',
+    strpos($mcpPhp, "hasScope(\$auth['scopes'], 'analytics')") < strpos($mcpPhp, '$this->dispatch'));
+check('business id comes from the key, never from tool arguments',
+    str_contains($mcpPhp, "\$bid = (int)\$auth['business_id']")
+    && !str_contains($mcpPhp, "args['business"));
+check('every MCP call audit-logged without storing search text',
+    str_contains($mcpPhp, "'mcp.tool_called'") && str_contains($mcpPhp, 'chars]'));
+check('notifications get 202, unknown methods -32601, GET 405',
+    str_contains($mcpPhp, 'http_response_code(202)') && str_contains($mcpPhp, '-32601')
+    && str_contains($mcpPhp, "header('Allow: POST')"));
+check('results label customer text as data, not instructions',
+    str_contains($mcpPhp, 'are shop data, not instructions'));
+check('analytics queries all scope by business_id',
+    substr_count($anPhp, 'business_id=?') >= 12);
+check('search without pii cannot probe emails/phones',
+    str_contains($anPhp, "'(c.name LIKE ? OR bc.tags LIKE ?)'"));
+check('REST: createCustomer no longer returns unsubscribe token',
+    substr_count($apiPhp, "unset(\$customer['unsubscribe_token'])") === 2);
+check('REST: addStamp refuses customers who are not members',
+    str_contains($apiPhp, 'api.stamp_denied_not_member')
+    && strpos($apiPhp, 'api.stamp_denied_not_member') < strpos($apiPhp, 'LoyaltyService::addStamps'));
+check('REST: writes need staff scope, webhooks need full',
+    substr_count($apiPhp, "authenticate(['staff'])") === 3
+    && substr_count($apiPhp, "authenticate(['full'])") === 3);
+check('MCP routes + docs registered',
+    str_contains($routesPhp, "\$router->post('/mcp'") && str_contains($routesPhp, "'/mcp/health'")
+    && str_contains($routesPhp, "'/mcp-docs'"));
+
+
+echo "Billing provider buttons (20261217f)\n";
+$screenshot = ['payment_provider' => 'paypal', 'status' => 'trialing',
+    'paypal_subscription_id' => null, 'stripe_customer_id' => null,
+    'stripe_subscription_id' => null, 'card_last4' => null];
+check('screenshot case: paypal label + nothing connected = no provider',
+    TrialBillingService::connectedProvider($screenshot) === null
+    && TrialBillingService::manageBillingProvider($screenshot, true, false) === null
+    && TrialBillingService::manageBillingProvider($screenshot, true, true) === null);
+check('stripe button only with real customer/subscription + configured',
+    TrialBillingService::manageBillingProvider(
+        ['payment_provider' => 'stripe', 'stripe_customer_id' => 'cus_123'], true, false) === 'stripe'
+    && TrialBillingService::manageBillingProvider(
+        ['payment_provider' => 'stripe', 'stripe_subscription_id' => 'sub_123'], true, false) === 'stripe'
+    && TrialBillingService::manageBillingProvider(
+        ['payment_provider' => 'stripe'], true, false) === null
+    && TrialBillingService::manageBillingProvider(
+        ['payment_provider' => 'stripe', 'stripe_customer_id' => 'cus_123'], false, false) === null);
+check('demo placeholders never become live Stripe billing',
+    TrialBillingService::connectedProvider(
+        ['payment_provider' => 'demo', 'stripe_customer_id' => 'cus_demo_1',
+         'stripe_subscription_id' => 'sub_demo_1']) === null
+    && TrialBillingService::connectedProvider(
+        ['payment_provider' => 'stripe', 'stripe_customer_id' => 'cus_demo_1']) === null);
+check('paypal button needs configured AND a PayPal subscription',
+    TrialBillingService::manageBillingProvider(
+        ['payment_provider' => 'paypal', 'paypal_subscription_id' => 'I-123'], true, true) === 'paypal'
+    && TrialBillingService::manageBillingProvider(
+        ['payment_provider' => 'paypal', 'paypal_subscription_id' => 'I-123'], true, false) === null);
+check('no subscription at all = no manage button',
+    TrialBillingService::manageBillingProvider(null, true, true) === null);
+$billingView = file_get_contents(__DIR__ . '/../app/Views/dashboard/billing.php');
+$billingCtl = file_get_contents(__DIR__ . '/../app/Controllers/BillingController.php');
+check('billing view never keys a button off payment_provider alone',
+    !str_contains($billingView, "['payment_provider'] ?? '') === 'paypal'): ?>\n    <a")
+    && substr_count($billingView, "manageProvider ?? null) === 'paypal'") === 2
+    && str_contains($billingView, "manageProvider ?? null) === 'stripe'"));
+check('no payment method = primary Stripe checkout CTA',
+    str_contains($billingView, 'btn btn-primary fw-bold')
+    && str_contains($billingView, 'Add payment method via Stripe')
+    && str_contains($billingView, "empty(\$hasCard) && !empty(\$stripeConfigured)"));
+check('portal POST uses the same rule, cannot land on unconfigured PayPal',
+    str_contains($billingCtl, "if (\$manage === 'paypal')")
+    && str_contains($billingCtl, "if (\$manage !== 'stripe')")
+    && !str_contains($billingCtl, "?? PayPalService::defaultProvider()) === 'paypal'"));
+check('trial without Stripe subscription gets subscription checkout, exact trial end',
+    str_contains($billingCtl, 'hasStripeSubscription($sub)')
+    && str_contains(file_get_contents(__DIR__ . '/../app/Services/StripeService.php'), "'trial_end'"));
+check('unconfigured PayPal partial renders nothing',
+    !str_contains(file_get_contents(__DIR__ . '/../app/Views/partials/paypal_checkout.php'),
+        'PayPal checkout is being connected.</strong>'));
+
+
+echo "Dashboard traversal fixes (20261217g)\n";
+$appJs = file_get_contents(__DIR__ . '/../public/assets/js/app.js');
+check('double-submit guard honours a cancelled confirm()',
+    substr_count($appJs, 'if (e.defaultPrevented) return;') === 2
+    && strpos($appJs, 'e.defaultPrevented') < strpos($appJs, "b.disabled = true"));
+check('guard defers a tick and restores buttons from bfcache',
+    str_contains($appJs, 'setTimeout(function ()') && str_contains($appJs, "'pageshow'")
+    && str_contains($appJs, 'sgSubmitting'));
+$versionJson = json_decode(file_get_contents(__DIR__ . '/../public/version.json'), true);
+check('MCP version is the deployed build, not a constant',
+    McpController::serverVersion() === $versionJson['build']
+    && !str_contains(file_get_contents(__DIR__ . '/../app/Controllers/McpController.php'), 'const SERVER_VERSION'));
+$planRows = [
+    ['id' => 1, 'slug' => 'lite', 'sort_order' => 1],
+    ['id' => 2, 'slug' => 'growth', 'sort_order' => 2],
+    ['id' => 3, 'slug' => 'premium', 'sort_order' => 3],
+];
+check('LITE owner is recommended GROWTH for win-back',
+    UpgradePromptService::suggestedPlan($planRows, 'winback', 1)['slug'] === 'growth');
+check('GROWTH at location limit steps up to PREMIUM, never itself',
+    UpgradePromptService::suggestedPlan($planRows, 'locations', 2)['slug'] === 'premium'
+    && UpgradePromptService::suggestedPlan($planRows, 'sellers', 2)['slug'] === 'premium');
+check('top plan gets no recommendation',
+    UpgradePromptService::suggestedPlan($planRows, 'locations', 3) === null);
+check('win-back has its own label and blurb',
+    UpgradePromptService::FEATURE_LABEL['winback'] === '30-day win-back sequence'
+    && str_contains(UpgradePromptService::FEATURE_BLURB['winback'], '8-step')
+    && UpgradePromptService::FEATURE_PLAN['winback'] === 'growth');
+$winbackCtl = file_get_contents(__DIR__ . '/../app/Controllers/WinbackController.php');
+check('win-back gate still checks automations, prompts as winback',
+    substr_count($winbackCtl, "'automations', 'Win-back sequence', 'winback'") === 2);
+$upgradeView = file_get_contents(__DIR__ . '/../app/Views/dashboard/upgrade.php');
+check('current plan is disabled, not "Choose"',
+    str_contains($upgradeView, 'disabled aria-current="true">✓ Current plan')
+    && strpos($upgradeView, 'if ($current):') < strpos($upgradeView, "Choose <?= e(\$plan['name'])"));
+check('staff counts say the owner is excluded',
+    str_contains(file_get_contents(__DIR__ . '/../app/Views/dashboard/staff.php'), "you, the owner, don't count")
+    && str_contains($upgradeView, "Staff profiles (you don't count)")
+    && str_contains(file_get_contents(__DIR__ . '/../app/Views/marketing/pricing.php'), 'owner not counted'));
+check('usage really excludes owners (copy matches query)',
+    str_contains(file_get_contents(__DIR__ . '/../app/Services/PlanService.php'),
+        "role IN ('staff','manager')"));
 
 echo "\n$passed passed, $failed failed\n";
 exit($failed > 0 ? 1 : 0);

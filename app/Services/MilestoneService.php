@@ -13,8 +13,11 @@ use App\Core\DB;
  *   1. Web Push (VAPID) — Android + iOS PWA (installed to home screen)
  *   2. Apple/Google Wallet pass update (pass_updates queue, changeMessage)
  *   3. Email / SMS fallback via existing queues when no push subscription
- * Dedupe: one row per card + milestone in milestone_notifications
- * (unique dedupe_key), so retries/replays never double-notify.
+ * Dedupe: one row per card + milestone + cycle in
+ * milestone_notifications (unique dedupe_key), so retries/replays never
+ * double-notify. The cycle matters for points: a points card keeps the
+ * same id forever, so card+milestone alone silenced every milestone
+ * after the first reward. Stamp cards start a fresh card per cycle.
  * Owner toggle: loyalty_programs.milestone_push_enabled (default on).
  * Consent: customers.consent gates everything; sms_consent gates SMS.
  */
@@ -50,31 +53,38 @@ class MilestoneService
         return $type === 'points' ? (int)ceil($required * 0.9) : max(1, $required - 1);
     }
 
-    public static function dedupeKey(int $cardId, string $milestone): string
+    public static function dedupeKey(int $cardId, string $milestone, int $cycle = 0): string
     {
-        return 'card' . $cardId . ':' . $milestone;
+        // Cycle 0 keeps the original key shape, so rows written before
+        // build 20261217b still dedupe the first cycle.
+        return 'card' . $cardId . ':' . $milestone . ($cycle > 0 ? ':c' . $cycle : '');
     }
 
-    public static function title(string $milestone): string
+    public static function title(string $milestone, string $type = 'stamp'): string
     {
-        return $milestone === self::READY ? 'Your reward is ready' : '1 stamp to your reward';
+        if ($milestone === self::READY) return 'Your reward is ready';
+        return $type === 'points' ? 'Almost to your reward' : '1 stamp to your reward';
     }
 
-    public static function body(string $milestone, string $businessName, string $reward, ?string $code = null): string
+    public static function body(string $milestone, string $businessName, string $reward, ?string $code = null, string $type = 'stamp', int $remaining = 0): string
     {
         if ($milestone === self::READY) {
             return 'You unlocked ' . $reward . ' at ' . $businessName . '.'
                 . ($code ? ' Show code ' . $code . ' at the counter.' : ' Show your card at the counter.');
         }
+        if ($type === 'points') {
+            return ($remaining > 0 ? 'Just ' . $remaining . ' points' : 'You are nearly there')
+                . ' to ' . $reward . ' at ' . $businessName . '. See you soon!';
+        }
         return 'One more visit to ' . $businessName . ' unlocks ' . $reward . '. See you soon!';
     }
 
-    public static function alreadySent(int $cardId, string $milestone): bool
+    public static function alreadySent(int $cardId, string $milestone, int $cycle = 0): bool
     {
         try {
             return (bool)DB::scalar(
                 'SELECT COUNT(*) FROM milestone_notifications WHERE dedupe_key=?',
-                [self::dedupeKey($cardId, $milestone)]
+                [self::dedupeKey($cardId, $milestone, $cycle)]
             );
         } catch (\Throwable $e) {
             return false; // pre-migration
@@ -87,7 +97,7 @@ class MilestoneService
      */
     public static function handle(
         array $business, array $program, array $customer, int $cardId,
-        int $before, int $added, int $required, ?string $rewardCode = null, int $stampsAfter = 0
+        int $before, int $added, int $required, ?string $rewardCode = null, int $stampsAfter = 0, int $cycle = 0
     ): ?string {
         if (empty($program['milestone_push_enabled']) && isset($program['milestone_push_enabled'])) return null;
         if (empty($customer['consent'])) return null; // opted out of notifications
@@ -96,8 +106,10 @@ class MilestoneService
         $milestone = $milestones[0];
         $businessId = (int)$business['id'];
         $customerId = (int)$customer['id'];
-        $title = self::title($milestone);
-        $body = self::body($milestone, $business['name'] ?? 'your shop', $program['reward_description'] ?? 'your reward', $rewardCode);
+        $type = $program['type'] ?? 'stamp';
+        $title = self::title($milestone, $type);
+        $body = self::body($milestone, $business['name'] ?? 'your shop', $program['reward_description'] ?? 'your reward', $rewardCode,
+            $type, max(0, $required - ($before + $added)));
 
         // Claim the dedupe slot first; a duplicate key means already sent.
         try {
@@ -109,7 +121,7 @@ class MilestoneService
                 'milestone' => $milestone,
                 'channel' => 'pending',
                 'delivery_status' => 'pending',
-                'dedupe_key' => self::dedupeKey($cardId, $milestone),
+                'dedupe_key' => self::dedupeKey($cardId, $milestone, $cycle),
             ]);
         } catch (\Throwable $e) {
             return null; // already notified for this card + milestone
@@ -175,7 +187,7 @@ class MilestoneService
         try {
             DB::query(
                 'UPDATE milestone_notifications SET channel=?, delivery_status=? WHERE dedupe_key=?',
-                [implode(',', $channels), implode('; ', $statuses), self::dedupeKey($cardId, $milestone)]
+                [implode(',', $channels), implode('; ', $statuses), self::dedupeKey($cardId, $milestone, $cycle)]
             );
         } catch (\Throwable $e) {}
         AuditService::log('milestone.' . $milestone, $businessId, 'card', $cardId, [

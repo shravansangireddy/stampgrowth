@@ -38,7 +38,7 @@
           <ul class="list-unstyled flex-grow-1">
             <li>✓ Unlimited stamps</li>
             <li>✓ <?= (int)$plan['max_locations'] < 0 ? 'Unlimited locations' : (int)$plan['max_locations'] . ' location' . ((int)$plan['max_locations'] > 1 ? 's' : '') ?></li>
-            <li>✓ <?= (int)$plan['max_sellers'] < 0 ? 'Unlimited employees' : (int)$plan['max_sellers'] . ' seller profiles' ?></li>
+            <li>✓ <?= (int)$plan['max_sellers'] < 0 ? 'Unlimited employees' : (int)$plan['max_sellers'] . ' staff profiles (owner not counted)' ?></li>
             <?php foreach ($plan['features'] as $feature): ?>
               <?php if ($feature['feature_key'] === 'unlimited_stamps') continue; ?>
               <li>✓ <?= e($feature['label'] ?: ucwords(str_replace('_', ' ', $feature['feature_key']))) ?></li>

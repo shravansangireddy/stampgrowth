@@ -185,6 +185,12 @@ class LoyaltyService
             $originalCardId = (int)$card['id'];
             $beforeStamps = (int)$card['stamps_count'];
             $beforePoints = (int)$card['points_balance'];
+            // Reward cycle this event belongs to. A points card keeps its
+            // id across rewards, so the count of rewards already issued
+            // on it is what separates cycle 2's milestones from cycle 1's.
+            $milestoneCycle = $program['type'] === 'points'
+                ? (int)DB::scalar('SELECT COUNT(*) FROM rewards WHERE card_id=?', [$originalCardId])
+                : 0;
             $points = 0;
             $rewardsIssued = [];
 
@@ -279,7 +285,7 @@ class LoyaltyService
                 );
                 $milestoneEnabled = !isset($program['milestone_push_enabled']) || !empty($program['milestone_push_enabled']);
                 if ($detected && $milestoneEnabled && $customer && !empty($customer['consent'])
-                    && !MilestoneService::alreadySent($originalCardId, $detected[0])) {
+                    && !MilestoneService::alreadySent($originalCardId, $detected[0], $milestoneCycle)) {
                     $milestone = $detected[0];
                 }
             }
@@ -309,6 +315,7 @@ class LoyaltyService
                 'milestone_card_id' => $originalCardId,
                 'milestone_before' => $program['type'] === 'points' ? $beforePoints : $beforeStamps,
                 'milestone_added' => $program['type'] === 'points' ? $points : $quantity,
+                'milestone_cycle' => $milestoneCycle,
             ];
         });
         $result['multiplier'] = $multiplier;
@@ -326,8 +333,28 @@ class LoyaltyService
                         (int)$result['milestone_before'], (int)$result['milestone_added'],
                         $program['type'] === 'points' ? (int)$program['points_required'] : (int)$program['stamps_required'],
                         $result['rewards'][0]['code'] ?? null,
-                        (int)$result['card']['stamps_count']
+                        (int)$result['card']['stamps_count'],
+                        (int)($result['milestone_cycle'] ?? 0)
                     );
+                    // A big add can complete a card and land the fresh one
+                    // already 1 stamp (or 90% of points) from the next
+                    // reward — 8+11 on a 10-card leaves 9/10. That near
+                    // milestone belongs to the new card/cycle and would
+                    // otherwise never fire, because the next stamp goes
+                    // straight to reward-ready.
+                    $requiredNow = $program['type'] === 'points'
+                        ? (int)$program['points_required'] : (int)$program['stamps_required'];
+                    $remainder = $program['type'] === 'points'
+                        ? (int)$result['card']['points_balance'] : (int)$result['card']['stamps_count'];
+                    if ($milestoneSent === MilestoneService::READY && !empty($result['rewards'])
+                        && MilestoneService::detect(0, $remainder, $requiredNow, $program['type']) === [MilestoneService::NEAR]) {
+                        MilestoneService::handle(
+                            $bizRow, $program, $customerRow, (int)$result['card']['id'],
+                            0, $remainder, $requiredNow, null, (int)$result['card']['stamps_count'],
+                            $program['type'] === 'points'
+                                ? (int)($result['milestone_cycle'] ?? 0) + count($result['rewards']) : 0
+                        );
+                    }
                 }
             } catch (\Throwable $e) {}
         }

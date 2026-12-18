@@ -13,6 +13,7 @@
         'platform' => 'browser', 'previewId' => 'join-done-card',
     ]); ?>
   </div>
+  <?php View::partial('partials/push_optin', ['vapidPublicKey' => $vapidPublicKey ?? '']); ?>
   <?php View::partial('partials/wallet_buttons', [
       'appleHref' => '/wallet/pass/apple/' . (int)$card['id'],
       'googleHref' => '/wallet/pass/google/' . (int)$card['id'],

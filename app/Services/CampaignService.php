@@ -3,7 +3,7 @@ namespace App\Services;
 
 use App\Core\DB;
 
-/** Email campaigns: segmentation, queueing, open/click tracking. */
+/** Campaigns: segmentation, email queueing + web push, open/click tracking. */
 class CampaignService
 {
     public const SEGMENTS = [
@@ -118,6 +118,18 @@ class CampaignService
             MailService::queue($customer['email'], $campaign['subject'], MailService::wrap($body), $customer['name'], 'campaign', $recipientId, null,
                 '<' . app_url('unsubscribe/' . $customer['unsubscribe_token']) . '>');
             DB::update('campaign_recipients', ['status' => 'sent'], 'id=?', [$recipientId]);
+            // The feature list promises campaign pushes, but campaigns
+            // only ever emailed. Segment customers have consent=1, and
+            // PushService re-checks it before touching a lock screen.
+            $pushText = trim(preg_replace('/\s+/', ' ', strip_tags(str_replace(
+                ['{{name}}', '{{business}}', '{{unsubscribe_url}}'],
+                [$customer['name'], $business['name'], ''],
+                $campaign['body_html']
+            ))));
+            PushService::notify((int)$customer['id'], (int)$campaign['business_id'], 'campaign',
+                $campaign['subject'],
+                mb_strlen($pushText) > 180 ? mb_substr($pushText, 0, 177) . '…' : $pushText,
+                '/wallet');
             $sent++;
         }
         DB::update('campaigns', ['status' => 'sent', 'sent_at' => date('Y-m-d H:i:s')], 'id=?', [$campaignId]);

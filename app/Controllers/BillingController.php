@@ -16,9 +16,8 @@ use App\Services\StripeService;
 use App\Services\TrialBillingService;
 
 /**
- * Billing. PayPal Subscriptions is the DEFAULT provider (build 20261213f,
- * live mode only — demo/simulated checkout removed). Stripe remains an
- * optional secondary provider when its keys are configured. Legacy
+ * Billing. Stripe is live and primary; PayPal Subscriptions is secondary
+ * and stays completely hidden until Live credentials exist. Legacy
  * provider='demo' subscriptions are grandfathered read-only.
  */
 class BillingController
@@ -50,6 +49,9 @@ class BillingController
             'paypalMerchantEmail' => PayPalService::merchantEmail(),
             'paypalManageUrl' => PayPalService::manageUrl(),
             'stripeConfigured' => StripeService::isConfigured(),
+            'manageProvider' => TrialBillingService::manageBillingProvider(
+                $subscription, StripeService::isConfigured(), PayPalService::isConfigured()),
+            'connectedProvider' => TrialBillingService::connectedProvider($subscription),
             'preselectPlan' => (string)input('plan', ''),
             'founding' => \App\Services\GrowthData::foundingOffer(),
             'referredBonus' => ReferralService::referredBonus($bid),
@@ -215,6 +217,9 @@ class BillingController
             'paypalMerchantEmail' => PayPalService::merchantEmail(),
             'paypalManageUrl' => PayPalService::manageUrl(),
             'stripeConfigured' => StripeService::isConfigured(),
+            'manageProvider' => TrialBillingService::manageBillingProvider(
+                $sub, StripeService::isConfigured(), PayPalService::isConfigured()),
+            'connectedProvider' => TrialBillingService::connectedProvider($sub),
             'trialChargeAmount' => $sub && $sub['status'] === 'trialing'
                 ? ($sub['trial_charge_amount'] !== null
                     ? (float)$sub['trial_charge_amount']
@@ -230,17 +235,37 @@ class BillingController
         $user = Auth::user();
         $sub = PlanService::subscription((int)$biz['id']);
         $provider = strtolower((string)input('provider', PayPalService::defaultProvider()));
-        if ($provider === 'stripe' && StripeService::isConfigured()) {
+        // Stripe is live and primary: anything that isn't an explicit,
+        // configured PayPal choice goes to Stripe Checkout.
+        if (StripeService::isConfigured() && ($provider === 'stripe' || !PayPalService::isConfigured())) {
             try {
+                // A trial with no Stripe subscription needs subscription-mode
+                // Checkout, not setup mode. Setup would save the card and
+                // then charge nothing when the trial ends, because the trial
+                // cron deliberately leaves live providers to bill themselves.
+                if ($sub && ($sub['status'] ?? '') === 'trialing'
+                    && !TrialBillingService::hasStripeSubscription($sub)) {
+                    $plan = DB::one('SELECT * FROM plans WHERE id=?', [(int)$sub['plan_id']]);
+                    if ($plan) {
+                        $trialEnd = !empty($sub['trial_ends_at']) ? strtotime($sub['trial_ends_at']) : null;
+                        redirect(StripeService::checkoutUrl($biz, $plan,
+                            \App\Services\CardDesignService::normalizeInterval($sub['billing_interval']),
+                            $user['email'], $sub['coupon_code'] ?? null,
+                            $trialEnd && $trialEnd > time()
+                                ? max(1, (int)ceil(($trialEnd - time()) / 86400)) : 0,
+                            'dashboard/billing?checkout=trial-started',
+                            'dashboard/billing/payment-method',
+                            $trialEnd ?: null));
+                    }
+                }
                 redirect(StripeService::setupUrl($biz, $user['email']));
             } catch (\Throwable $e) {
                 flash('danger', $e->getMessage());
                 redirect('/dashboard/billing');
             }
         }
-        // Default: connect PayPal for the current plan/trial.
         if (!$sub) {
-            flash('warning', 'Choose a plan first — PayPal is connected when your trial starts.');
+            flash('warning', 'Choose a plan first — your card is connected when your trial starts.');
             redirect('/dashboard/billing');
         }
         if (!PayPalService::isConfigured()) {
@@ -277,8 +302,17 @@ class BillingController
         Csrf::guard();
         $biz = Middleware::requireOwner();
         $sub = PlanService::subscription((int)$biz['id']);
-        if (($sub['payment_provider'] ?? PayPalService::defaultProvider()) === 'paypal') {
+        // Same rule as the button: no connected provider, no portal. This
+        // also stops a direct POST from landing on PayPal (unconfigured) or
+        // silently creating a Stripe customer just to open an empty portal.
+        $manage = TrialBillingService::manageBillingProvider(
+            $sub, StripeService::isConfigured(), PayPalService::isConfigured());
+        if ($manage === 'paypal') {
             redirect(PayPalService::manageUrl());
+        }
+        if ($manage !== 'stripe') {
+            flash('warning', 'No payment method is connected yet — add your card via Stripe first.');
+            redirect('/dashboard/billing/payment-method');
         }
         try {
             redirect(StripeService::portalUrl($biz, Auth::user()['email']));

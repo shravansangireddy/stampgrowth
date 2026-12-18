@@ -17,13 +17,17 @@
     <p class="mb-1">Plan <strong><?= e($subscription['plan_name']) ?></strong> (<?= e($subscription['billing_interval']) ?>)</p>
     <p class="mb-1">Status <span class="badge text-bg-info"><?= e($subscription['status']) ?></span></p>
     <p class="mb-1">Provider
+      <?php $connected = \App\Services\TrialBillingService::connectedProvider($subscription); ?>
       <?php if (($subscription['payment_provider'] ?? '') === 'demo'): ?>
       <span class="badge text-bg-secondary">Legacy demo</span>
-      <?php elseif (($subscription['payment_provider'] ?? '') === 'paypal'): ?>
+      <?php elseif ($connected === 'paypal'): ?>
       <span class="badge text-bg-primary">PayPal</span>
       <span class="small text-muted"><?= e($subscription['paypal_subscription_id'] ?? '') ?> <?= e($subscription['paypal_status'] ?? '') ?></span>
+      <?php elseif ($connected === 'stripe'): ?>
+      <span class="badge text-bg-dark">Stripe</span>
+      <span class="small text-muted"><?= e($subscription['stripe_subscription_id'] ?? $subscription['stripe_customer_id'] ?? '') ?></span>
       <?php else: ?>
-      <span class="badge text-bg-dark"><?= e(ucfirst($subscription['payment_provider'] ?? '—')) ?></span>
+      <span class="badge text-bg-warning">None connected</span>
       <?php endif; ?></p>
     <p class="mb-1 small text-muted">Trial ends <?= e($subscription['trial_ends_at'] ?? '—') ?><br>Period ends <?= e($subscription['current_period_end'] ?? '—') ?></p>
     <?php else: ?><p class="text-muted">No subscription.</p><?php endif; ?>
