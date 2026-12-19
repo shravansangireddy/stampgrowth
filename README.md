@@ -279,7 +279,8 @@ Fresh installs get everything from `database/schema.sql` (56 tables) + `database
 
 | Key | Purpose |
 |---|---|
-| `TWILIO_SID`, `TWILIO_TOKEN`, `TWILIO_FROM` | Real SMS (OTP join + automation texts). Blank = queued/logged demo SMS |
+| `TWILIO_SID`, `TWILIO_TOKEN`, `TWILIO_FROM` | Real SMS (automation/win-back texts). Blank = queued/logged demo SMS |
+| `TWILIO_VERIFY_SID` | Twilio Verify Service SID (`VA…`) for SMS join codes — Twilio generates/texts/checks the code. Required on a Twilio trial, which rejects custom SMS bodies (572006). Blank = join codes fall back to `sms_queue` |
 | `APPLE_PASS_TYPE_ID`, `APPLE_TEAM_ID`, `APPLE_CERT_PATH`, `APPLE_CERT_PASSWORD`, `APPLE_KEY_PATH`, `APPLE_WWDR_CERT_PATH` | Real signed `.pkpass` generation |
 | `GOOGLE_WALLET_ISSUER_ID`, `GOOGLE_WALLET_ISSUER_EMAIL`, `GOOGLE_WALLET_SERVICE_ACCOUNT_JSON` (or `GOOGLE_WALLET_PRIVATE_KEY`) | Signed Google Wallet save links + live pass updates |
 

@@ -51,12 +51,21 @@ class SmsService
         return $id;
     }
 
+    /** Queue and try to send now (OTP cannot wait for the 5-minute cron). */
+    public static function queueAndSendResult(string $toPhone,string $body,?int $businessId=null,?int $customerId=null,?string $relatedType=null,?int $relatedId=null): array
+    {
+        $id=self::queue($toPhone,$body,$businessId,$customerId,$relatedType,$relatedId);
+        if(self::isDemo()) return ['id'=>$id,'sent'=>false,'demo'=>true,'error_code'=>0,'error'=>'SMS demo mode','permanent'=>false];
+        $row=DB::one('SELECT * FROM sms_queue WHERE id=?',[$id]);
+        return ['id'=>$id,'demo'=>false]+self::sendRowResult($row?:['id'=>$id,'to_phone'=>self::normalizePhone($toPhone),'body'=>$body,'attempts'=>0]);
+    }
+    public static function sendRow(array $row): bool { return self::sendRowResult($row)['sent']; }
     /** Send one queued row through the Twilio REST API. */
-    public static function sendRow(array $row): bool
+    public static function sendRowResult(array $row): array
     {
         if (self::isDemo()) {
             DB::update('sms_queue', ['status' => 'demo', 'sent_at' => date('Y-m-d H:i:s')], 'id=?', [(int)$row['id']]);
-            return true;
+            return ['sent'=>true,'error_code'=>0,'error'=>'','permanent'=>false];
         }
         $sid = (string)Env::get('TWILIO_SID');
         $ch = curl_init('https://api.twilio.com/2010-04-01/Accounts/' . urlencode($sid) . '/Messages.json');
@@ -66,7 +75,7 @@ class SmsService
             CURLOPT_POST => true,
             CURLOPT_USERPWD => $sid . ':' . Env::get('TWILIO_TOKEN'),
             CURLOPT_POSTFIELDS => http_build_query([
-                'From' => Env::get('TWILIO_FROM'),
+                'From' => self::normalizePhone((string)Env::get('TWILIO_FROM')),
                 'To' => $row['to_phone'],
                 'Body' => $row['body'],
             ]),
@@ -82,15 +91,21 @@ class SmsService
                 'status' => 'sent', 'provider_sid' => $data['sid'],
                 'sent_at' => date('Y-m-d H:i:s'), 'attempts' => $attempts,
             ], 'id=?', [(int)$row['id']]);
-            return true;
+            return ['sent'=>true,'error_code'=>0,'error'=>'','permanent'=>false,'provider_sid'=>$data['sid']];
         }
+        $twilioCode=(int)($data['code']??0);
+        // 21608 = trial can only text verified numbers; 572006 = trial
+        // refuses custom bodies altogether. Retrying
+        // these only delivers an expired OTP later / burns attempts.
+        $permanent=in_array($twilioCode,[20003,21211,21212,21408,21608,21610,21614,572006],true);
+        $message=substr(($twilioCode?"Twilio $twilioCode: ":'').(string)($data['message'] ?? $err ?: "HTTP $code"),0,500);
         DB::update('sms_queue', [
-            'status' => $attempts >= 5 ? 'failed' : 'queued',
+            'status' => ($permanent || $attempts >= 5) ? 'failed' : 'queued',
             'attempts' => $attempts,
-            'last_error' => substr((string)($data['message'] ?? $err ?: "HTTP $code"), 0, 500),
+            'last_error' => $message,
             'send_after' => date('Y-m-d H:i:s', time() + min(3600, 60 * (2 ** $attempts))),
         ], 'id=?', [(int)$row['id']]);
-        return false;
+        return ['sent'=>false,'error_code'=>$twilioCode,'error'=>$message,'permanent'=>$permanent,'http'=>$code];
     }
 
     public static function processQueue(int $limit = 100): array

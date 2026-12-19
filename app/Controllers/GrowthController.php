@@ -20,6 +20,7 @@ use App\Services\ReferralService;
 use App\Services\RetentionService;
 use App\Services\SmsService;
 use App\Services\TierService;
+use App\Services\TwilioVerifyService;
 use App\Services\UpgradePromptService;
 
 /**
@@ -468,7 +469,10 @@ class GrowthController
             'card' => $card,
             'step' => (($_SESSION['sms_join']['business_id'] ?? null) === (int)$biz['id']) ? 'verify' : 'phone',
             'phone' => $_SESSION['sms_join']['phone'] ?? '',
-            'smsDemo' => SmsService::isDemo(),
+            'smsDemo' => SmsService::isDemo() && !TwilioVerifyService::configured(),
+            // Verify codes live 10 minutes, ours 15 — say the true one.
+            'codeMinutes' => (($_SESSION['sms_join']['provider'] ?? (TwilioVerifyService::configured() ? 'verify' : 'sms')) === 'verify')
+                ? TwilioVerifyService::CODE_MINUTES : 15,
         ], 'layouts/wallet');
     }
 
@@ -486,33 +490,94 @@ class GrowthController
             flash('danger', 'Please tick the box so we can text your code and stamp updates.');
             redirect('/join/' . $biz['slug']);
         }
-        // Rate limit: max 3 codes per phone per hour.
-        $recent = (int)DB::scalar(
-            "SELECT COUNT(*) FROM otp_codes WHERE phone=? AND purpose='sms_join' AND created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR)",
+        // Rate limit: max 3 codes per phone per hour, plus a 45-second
+        // resend cooldown so the code already in flight gets a chance.
+        // Age is computed in SQL so DB and PHP timezones can't disagree.
+        $recent = DB::one(
+            "SELECT COUNT(*) AS n, TIMESTAMPDIFF(SECOND, MAX(created_at), NOW()) AS last_age
+             FROM otp_codes WHERE phone=? AND purpose='sms_join' AND created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR)",
             [$phone]
         );
-        if ($recent >= 3) {
-            flash('danger', 'Too many codes requested. Please wait an hour and try again.');
+        $provider = TwilioVerifyService::configured() ? 'verify' : 'sms';
+        $lastAge = isset($recent['last_age']) && $recent['last_age'] !== null ? (int)$recent['last_age'] : PHP_INT_MAX;
+        if ($lastAge < 45) {
+            $_SESSION['sms_join'] = [
+                'business_id' => (int)$biz['id'], 'phone' => $phone,
+                'name' => trim((string)input('name')) ?: ($_SESSION['sms_join']['name'] ?? ''),
+                'provider' => $_SESSION['sms_join']['provider'] ?? $provider,
+            ];
+            flash('info', 'A code for ' . $phone . ' was just sent. Give it a moment — you can ask for another in ' . max(1, 45 - $lastAge) . ' seconds.');
             redirect('/join/' . $biz['slug']);
         }
+        if ((int)($recent['n'] ?? 0) >= 3) {
+            flash('danger', 'Too many codes requested. Please wait an hour and try again, or join with email below.');
+            redirect('/join/' . $biz['slug']);
+        }
+
+        if ($provider === 'verify') {
+            // Twilio Verify (20261218b): Twilio generates and texts the
+            // code under its own template, which is what makes this work
+            // on a trial account at all — custom bodies get 572006.
+            $result = TwilioVerifyService::start($phone);
+            AuditService::log('sms_join.verify_' . (!empty($result['sent']) ? 'sent' : 'refused'),
+                (int)$biz['id'], null, null, [
+                    'phone_last4' => substr($phone, -4), 'kind' => $result['kind'],
+                    'error_code' => $result['error_code'], 'status' => $result['status'],
+                ]);
+            if (empty($result['sent'])) {
+                // No marker row: a refusal shouldn't burn one of the
+                // customer's three codes an hour. Twilio's own send caps
+                // still bound anyone hammering this.
+                unset($_SESSION['sms_join']);
+                flash('danger', TwilioVerifyService::customerMessage((string)$result['kind'], $phone));
+                redirect('/join/' . $biz['slug']);
+            }
+            // Marker only, so the rate limit above can count it. The hash
+            // is of random bytes, not a code — we never see the code.
+            DB::insert('otp_codes', [
+                'phone' => $phone, 'code_hash' => hash('sha256', random_bytes(32)), 'purpose' => 'sms_join',
+                'expires_at' => date('Y-m-d H:i:s', time() + TwilioVerifyService::CODE_MINUTES * 60),
+            ]);
+            $_SESSION['sms_join'] = [
+                'business_id' => (int)$biz['id'], 'phone' => $phone,
+                'name' => trim((string)input('name')), 'provider' => 'verify', 'sent_at' => time(),
+            ];
+            flash('success', 'We texted a 6-digit code to ' . $phone . '. It works for '
+                . TwilioVerifyService::CODE_MINUTES . ' minutes.');
+            redirect('/join/' . $biz['slug']);
+        }
+
+        // Fallback: no Verify Service configured, so our own code goes
+        // through sms_queue exactly as before.
         $code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
         DB::insert('otp_codes', [
             'phone' => $phone, 'code_hash' => hash('sha256', $code), 'purpose' => 'sms_join',
-            'expires_at' => date('Y-m-d H:i:s', time() + 600),
+            'expires_at' => date('Y-m-d H:i:s', time() + 900),
         ]);
-        SmsService::queue($phone,
-            'Your ' . $biz['name'] . ' loyalty code is ' . $code . ' (valid 10 minutes).',
+        $sms = SmsService::queueAndSendResult($phone,
+            'Your ' . $biz['name'] . ' loyalty code is ' . $code . ' (valid 15 minutes).',
             (int)$biz['id'], null, 'sms_join', null);
         $_SESSION['sms_join'] = [
             'business_id' => (int)$biz['id'], 'phone' => $phone,
-            'name' => trim((string)input('name')),
+            'name' => trim((string)input('name')), 'provider' => 'sms', 'sent_at' => time(),
         ];
         if (SmsService::isDemo() && is_demo_mode()) {
             flash('info', "Demo mode (no Twilio keys): your code is $code — it was queued in the SMS log.");
         } elseif (SmsService::isDemo()) {
             flash('info', 'SMS is in demo mode on this site; your code was logged. Ask staff for help joining.');
+        } elseif (!empty($sms['sent'])) {
+            flash('success', 'We texted a 6-digit code to ' . $phone . '. It works for 15 minutes.');
+        } elseif ((int)($sms['error_code'] ?? 0) === 21608) {
+            unset($_SESSION['sms_join']);
+            flash('danger', 'Our texting service is still in trial mode and can only message verified numbers, so it cannot text ' . $phone . ' yet. Please join with email below instead — the shop needs to verify numbers or upgrade Twilio to enable SMS for everyone.');
+        } elseif ((int)($sms['error_code'] ?? 0) === 572006) {
+            unset($_SESSION['sms_join']);
+            flash('danger', 'Our texting service is still in trial mode, and Twilio trials only send Twilio\'s own sample texts — not a code we can check. Please join with email below instead.');
+        } elseif (!empty($sms['permanent'])) {
+            unset($_SESSION['sms_join']);
+            flash('danger', 'Our texting service could not message that number. Please check the number, or join with email below.');
         } else {
-            flash('success', 'We texted a 6-digit code to ' . $phone . '.');
+            flash('danger', 'Your code is ready, but the texting service did not accept it just now. We will retry automatically for a few minutes; joining with email is faster if it does not arrive.');
         }
         redirect('/join/' . $biz['slug']);
     }
@@ -524,16 +589,31 @@ class GrowthController
         if (!$biz) { http_response_code(404); echo 'Business not found.'; return; }
         $phone = SmsService::normalizePhone((string)input('phone', $_SESSION['sms_join']['phone'] ?? ''));
         $code = trim((string)input('code'));
-        $row = DB::one(
-            "SELECT * FROM otp_codes WHERE phone=? AND purpose='sms_join' AND used_at IS NULL AND expires_at>NOW() ORDER BY id DESC LIMIT 1",
-            [$phone]
-        );
-        if (!$row || (int)$row['attempts'] >= 5 || !hash_equals($row['code_hash'], hash('sha256', $code))) {
-            if ($row) DB::query('UPDATE otp_codes SET attempts=attempts+1 WHERE id=?', [(int)$row['id']]);
-            flash('danger', 'Invalid or expired code. Please try again.');
-            redirect('/join/' . $biz['slug']);
+        $provider = $_SESSION['sms_join']['provider']
+            ?? (TwilioVerifyService::configured() ? 'verify' : 'sms');
+        if ($provider === 'verify' && TwilioVerifyService::configured()) {
+            // Twilio holds the code, the expiry and the guess cap. Only an
+            // explicit 'approved' gets past here; a wrong code comes back
+            // 200 'pending', which is exactly the trap to avoid.
+            $check = TwilioVerifyService::check($phone, $code);
+            AuditService::log('sms_join.verify_check', (int)$biz['id'], null, null, [
+                'phone_last4' => substr($phone, -4), 'kind' => $check['kind'],
+                'error_code' => $check['error_code'], 'status' => $check['status'],
+            ]);
+            if (empty($check['approved'])) {
+                flash('danger', TwilioVerifyService::customerMessage((string)$check['kind'], $phone));
+                redirect('/join/' . $biz['slug']);
+            }
+        } else {
+            $rows = DB::all("SELECT * FROM otp_codes WHERE phone=? AND purpose='sms_join' AND used_at IS NULL AND expires_at>NOW() ORDER BY id DESC LIMIT 5", [$phone]);
+            $row=null; foreach($rows as $r){ if((int)$r['attempts']<5 && hash_equals((string)$r['code_hash'],hash('sha256',$code))){$row=$r;break;} }
+            if (!$row) {
+                if ($rows) DB::query('UPDATE otp_codes SET attempts=attempts+1 WHERE id=?', [(int)$rows[0]['id']]);
+                flash('danger', $rows ? 'That code does not match. Check the newest text, or ask for a new code.' : 'That code has expired. Please ask for a new code.');
+                redirect('/join/' . $biz['slug']);
+            }
         }
-        DB::update('otp_codes', ['used_at' => date('Y-m-d H:i:s')], 'id=?', [(int)$row['id']]);
+        DB::query("UPDATE otp_codes SET used_at=NOW() WHERE phone=? AND purpose='sms_join' AND used_at IS NULL", [$phone]);
 
         // Find-or-create customer by phone, then a linked user for the wallet.
         $customer = DB::one('SELECT * FROM customers WHERE phone=? ORDER BY id LIMIT 1', [$phone]);

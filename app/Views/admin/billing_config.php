@@ -53,3 +53,30 @@ Secrets live in <code>.env</code> and are never shown here.</p>
   only to force PayPal first. Existing subscriptions keep their own provider;
   legacy <code>demo</code> rows are grandfathered and labelled as such.</p>
 </div></div>
+
+<div class="card border-0 shadow-sm mt-3"><div class="card-body">
+  <h2 class="h5">📱 Twilio Verify (SMS join codes)
+    <?php if (!empty($verify['configured'])): ?><span class="badge text-bg-success">configured</span>
+    <?php else: ?><span class="badge text-bg-warning">not configured</span><?php endif; ?>
+  </h2>
+  <table class="table table-sm align-middle mb-3"><tbody>
+    <tr><th style="width:260px">TWILIO_SID / TWILIO_TOKEN</th>
+        <td><?= (!empty($verify['account_sid_set']) && !empty($verify['auth_token_set'])) ? '✅ set (hidden)' : '❌ missing' ?></td></tr>
+    <tr><th>TWILIO_FROM</th><td><?= !empty($verify['from_set']) ? '✅ set' : '❌ missing — needed for win-back/campaign texts, not for Verify' ?></td></tr>
+    <tr><th>TWILIO_VERIFY_SID</th><td><?= !empty($verify['verify_sid_set']) ? '✅ set' : '❌ missing' ?></td></tr>
+  </tbody></table>
+  <?php if (!empty($verify['configured'])): ?>
+  <div class="alert alert-success mb-0">✅ Join codes go through Twilio Verify: Twilio generates, texts and
+  checks the code (<?= (int)$verify['code_minutes'] ?>-minute expiry, guess cap on Twilio's side), and StampGrowth never stores it.
+  On a trial account Twilio still only messages numbers verified in its console — customers see that
+  refusal honestly and get pointed at email join. Win-back and campaign texts are custom bodies, so they
+  stay blocked until Twilio is upgraded.</div>
+  <?php else: ?>
+  <div class="alert alert-warning mb-0">⚠️ <strong>Join codes are using the sms_queue fallback.</strong>
+  A Twilio trial rejects custom SMS bodies with <code>572006</code>, so those codes will not arrive.
+  Fix: in the <strong>Twilio Console → Verify → Services</strong>, create a service (e.g. “StampGrowth”),
+  copy its <strong>Service SID</strong> (starts <code>VA</code>), and add <code>TWILIO_VERIFY_SID=VA…</code>
+  to the server <code>.env</code> next to the other <code>TWILIO_*</code> lines. No deploy needed after that —
+  the next join request picks it up.</div>
+  <?php endif; ?>
+</div></div>

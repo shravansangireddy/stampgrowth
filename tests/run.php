@@ -31,6 +31,7 @@ use App\Services\ApiKeyService;
 use App\Services\AnalyticsService;
 use App\Controllers\McpController;
 use App\Services\UpgradePromptService;
+use App\Services\TwilioVerifyService;
 
 $passed = 0;
 $failed = 0;
@@ -1129,6 +1130,56 @@ check('staff counts say the owner is excluded',
 check('usage really excludes owners (copy matches query)',
     str_contains(file_get_contents(__DIR__ . '/../app/Services/PlanService.php'),
         "role IN ('staff','manager')"));
+
+echo "Twilio Verify SMS codes (20261218b)\n";
+check('Verify start: pending means sent',
+    TwilioVerifyService::interpretStart(201, ['status' => 'pending'])['sent'] === true);
+check('Verify start: trial unverified is honest and permanent',
+    ($r = TwilioVerifyService::interpretStart(403, ['code' => 21608, 'message' => 'The number is unverified. Trial accounts cannot send messages to unverified numbers']))
+    && $r['sent'] === false && $r['kind'] === 'trial_unverified' && $r['permanent'] === true);
+check('Verify start: 572006 also reads as trial',
+    TwilioVerifyService::interpretStart(400, ['code' => 572006, 'message' => 'Invalid template name'])['kind'] === 'trial_unverified');
+check('Verify start: 60203 max sends, 60205 landline, 20404 wrong service',
+    TwilioVerifyService::interpretStart(429, ['code' => 60203])['kind'] === 'max_sends'
+    && TwilioVerifyService::interpretStart(400, ['code' => 60205])['kind'] === 'invalid_number'
+    && TwilioVerifyService::interpretStart(404, ['code' => 20404])['kind'] === 'config_error');
+check('Verify start: network failure is transient',
+    ($r = TwilioVerifyService::interpretStart(0, [], 'Could not resolve host'))
+    && $r['kind'] === 'transient' && $r['permanent'] === false);
+check('Verify check: approved+valid lets the customer in',
+    TwilioVerifyService::interpretCheck(200, ['status' => 'approved', 'valid' => true])['approved'] === true);
+check('Verify check: 200 pending is a WRONG code, never a pass',
+    ($r = TwilioVerifyService::interpretCheck(200, ['status' => 'pending', 'valid' => false]))
+    && $r['approved'] === false && $r['kind'] === 'wrong_code');
+check('Verify check: approved but valid=false stays shut',
+    TwilioVerifyService::interpretCheck(200, ['status' => 'approved', 'valid' => false])['approved'] === false);
+check('Verify check: expired / max attempts / gone',
+    TwilioVerifyService::interpretCheck(200, ['status' => 'expired'])['kind'] === 'expired'
+    && TwilioVerifyService::interpretCheck(200, ['status' => 'max_attempts_reached'])['kind'] === 'max_attempts'
+    && TwilioVerifyService::interpretCheck(429, ['code' => 60202])['kind'] === 'max_attempts'
+    && TwilioVerifyService::interpretCheck(404, ['code' => 20404])['kind'] === 'expired');
+check('Verify messages point trial refusals at email, leak no codes',
+    str_contains(TwilioVerifyService::customerMessage('trial_unverified', '+15551234567'), 'join with email')
+    && str_contains(TwilioVerifyService::customerMessage('expired'), '10 minutes'));
+$growthCtl = file_get_contents(__DIR__ . '/../app/Controllers/GrowthController.php');
+check('join uses Verify when configured, sms_queue only as fallback',
+    strpos($growthCtl, "TwilioVerifyService::configured() ? 'verify' : 'sms'") !== false
+    && strpos($growthCtl, 'TwilioVerifyService::start($phone)') < strpos($growthCtl, 'SmsService::queueAndSendResult'));
+check('Verify path stores no code, only a random marker',
+    str_contains($growthCtl, "hash('sha256', random_bytes(32))")
+    && !str_contains($growthCtl, 'verify_code'));
+check('45s resend cooldown computed in SQL, 3/hour cap kept',
+    str_contains($growthCtl, 'TIMESTAMPDIFF(SECOND, MAX(created_at), NOW())')
+    && str_contains($growthCtl, '$lastAge < 45')
+    && str_contains($growthCtl, ">= 3)"));
+check('audit carries last4 only, never the code',
+    substr_count($growthCtl, "'phone_last4' => substr(\$phone, -4)") === 2);
+check('572006 is permanent in the SMS queue too',
+    str_contains(file_get_contents(__DIR__ . '/../app/Services/SmsService.php'), '21614,572006'));
+check('admin page says where TWILIO_VERIFY_SID comes from',
+    str_contains(file_get_contents(__DIR__ . '/../app/Views/admin/billing_config.php'), 'Verify → Services')
+    && str_contains(file_get_contents(__DIR__ . '/../.env.example'), 'TWILIO_VERIFY_SID='));
+
 
 echo "\n$passed passed, $failed failed\n";
 exit($failed > 0 ? 1 : 0);

@@ -51,14 +51,16 @@
     <?php if ($smsDemo): ?><p class="text-muted small mt-2 mb-0">Demo mode: SMS is simulated until Twilio keys are added.</p><?php endif; ?>
     <?php else: ?>
     <h2 class="h5 fw-bold">Enter your code</h2>
-    <p class="text-muted small">We sent a 6-digit code to <strong><?= e($phone) ?></strong>. It expires in 10 minutes.</p>
+    <p class="text-muted small">We sent a 6-digit code to <strong><?= e($phone) ?></strong>. It expires in <?= (int)($codeMinutes ?? 15) ?> minutes.</p>
     <form method="post" action="/join/<?= e($business['slug']) ?>/verify">
       <?= csrf_field() ?>
+      <input type="hidden" name="phone" value="<?= e($phone) ?>">
       <label class="form-label" for="code">6-digit code</label>
       <input id="code" name="code" class="form-control form-control-lg text-center" style="letter-spacing:.4em"
              inputmode="numeric" autocomplete="one-time-code" maxlength="6" required autofocus>
       <button class="btn btn-primary btn-lg w-100 mt-3">Create my card</button>
     </form>
+    <form method="post" action="/join/<?= e($business['slug']) ?>/send" class="mt-3"><?= csrf_field() ?><input type="hidden" name="phone" value="<?= e($phone) ?>"><input type="hidden" name="consent" value="1"><button class="btn btn-outline-secondary btn-sm">Text me a new code</button></form>
     <p class="text-muted small mt-3 mb-0">Wrong number? <a href="/join/<?= e($business['slug']) ?>">Start again</a></p>
     <?php endif; ?>
   </div></div>

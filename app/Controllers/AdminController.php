@@ -420,6 +420,7 @@ class AdminController
         View::render('admin/billing_config', [
             'title' => 'Billing configuration',
             'status' => \App\Services\PayPalService::status(),
+            'verify' => \App\Services\TwilioVerifyService::status(),
         ], 'layouts/admin');
     }
 

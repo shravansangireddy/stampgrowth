@@ -12,7 +12,7 @@
 <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<link href="/assets/css/app.css?v=20261217g" rel="stylesheet">
+<link href="/assets/css/app.css?v=20261218b" rel="stylesheet">
 </head>
 <body class="wallet-bg">
 <a class="skip-link" href="#main">Skip to main content</a>
@@ -30,7 +30,7 @@
   <?= $content ?>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-<script src="/assets/js/app.js?v=20261217g"></script>
+<script src="/assets/js/app.js?v=20261218b"></script>
 <script>if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').catch(function(){});}</script>
 </body>
 </html>
