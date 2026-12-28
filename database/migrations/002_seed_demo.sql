@@ -18,7 +18,7 @@ INSERT INTO niche_pages (slug,title,headline,subheadline,copy_html,image_url,tes
  '<p>Coffee is a habit business. Reward the habit: stamps for every cup, points for beans and merch, and a nudge when a regular misses their usual morning.</p><ul><li>Stamp or points-per-dollar programs</li><li>Slow-hour nearby notifications (PREMIUM)</li><li>Bronze / Silver / Gold tiers for your best regulars</li></ul>',
  'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?w=1200','Daniel Kim','Daily Grind Coffee','Our free-coffee card finally replaced the paper ones people kept losing.','Start my coffee shop trial',2),
 ('salons','Loyalty cards for salons & barbers','Rebookings that book themselves','Reward every visit and bring clients back before their next cut is due.',
- '<p>Chairs earn when they are full. LoyaltyStamp rewards repeat visits, sends birthday treats, and reminds lapsed clients it is time for a refresh.</p><ul><li>Visit tiers with per-tier perks</li><li>Post-visit feedback that routes happy clients to Google reviews</li><li>Referral stamps for bring-a-friend offers</li></ul>',
+ '<p>Chairs earn when they are full. LoyaltyStamp rewards repeat visits, sends birthday treats, and reminds lapsed clients it is time for a refresh.</p><ul><li>Visit tiers with per-tier perks</li><li>Post-visit review requests that ask every client the same way, with private feedback alongside the Google option</li><li>Referral stamps for bring-a-friend offers</li></ul>',
  'https://images.unsplash.com/photo-1560066984-138dadb4c035?w=1200','Priya Nair','Glow Studio Salon','Clients actually ask how many stamps they have — that never happened with paper cards.','Start my salon trial',3),
 ('car-wash','Loyalty cards for car washes','Clean cars, loyal drivers','Wash clubs without the plastic membership card.',
  '<p>Drivers scan, join in seconds, and earn a free wash after a set number of visits. Slow Tuesday? A nearby notification fills the bay.</p><ul><li>Fast QR join at the pay station</li><li>Double-stamp slow-day windows</li><li>Retention dashboard with churn-risk list</li></ul>',
@@ -77,7 +77,7 @@ SELECT id,'scoop-smile-results','How Scoop & Smile turned scoops into regulars',
  'published',NOW(),NOW() FROM businesses WHERE slug='scoop-smile'
 ON DUPLICATE KEY UPDATE title=VALUES(title), summary=VALUES(summary), metrics_json=VALUES(metrics_json), status='published';
 
--- Sample feedback (private low rating + public high ratings).
+-- Sample feedback (low private rating + high rating that clicked through to Google).
 INSERT INTO feedback (business_id,customer_id,token,rating,comment,status,is_private,redirected_to_google,submitted_at)
 SELECT b.id, c.id, 'demo-feedback-5star', 5, 'Best scoops in Charlotte!', 'submitted', 0, 1, NOW()
 FROM businesses b JOIN customers c ON c.email='customer@demo.test' WHERE b.slug='scoop-smile'
@@ -95,7 +95,7 @@ INSERT INTO crm_leads (name,business_name,email,phone,source,status,next_follow_
 ('Liam Patel','Patel Car Wash','liam@patelwash.example','704-555-0114','signup','paid',NULL,'On GROWTH, happy with double-stamp Tuesdays.'),
 ('Sofia Rossi','Rossi Gelato','sofia@rossigelato.example','704-555-0115','contact_form','churned',NULL,'Churned: seasonal closure, revisit in spring.'),
 ('Ethan Wright','Wright Fitness Cafe','ethan@wrightcafe.example','704-555-0116','niche_page','lead',DATE_SUB(NOW(),INTERVAL 1 DAY),'Follow-up overdue — call today.'),
-('Isabella Moore','Moore Salon','isabella@mooresalon.example','704-555-0117','referral','demo',DATE_ADD(NOW(),INTERVAL 4 DAY),'Wants Google review routing.')
+('Isabella Moore','Moore Salon','isabella@mooresalon.example','704-555-0117','referral','demo',DATE_ADD(NOW(),INTERVAL 4 DAY),'Wants Google review requests.')
 ON DUPLICATE KEY UPDATE name=VALUES(name), business_name=VALUES(business_name), status=VALUES(status), notes=VALUES(notes);
 
 -- Onboarding drip email templates (days 0/1/3/7/12/14).
@@ -116,5 +116,5 @@ WHERE slug='stamp_added';
 -- Growth notification templates (business referral credit + private feedback alert).
 INSERT INTO email_templates (slug,name,subject,body_html) VALUES
 ('referral_credit','Referral credit earned','🎁 You earned a free month!','<p>Hi {{name}},</p><p><strong>{{referred}}</strong> just subscribed to LoyaltyStamp through your referral link. We have credited your account <strong>{{amount}}</strong> — one free month, applied automatically.</p><p>Keep sharing your link from Dashboard → Referrals.</p>'),
-('feedback_low','Private low-rating feedback','New private feedback at {{business}}','<p>Hi {{name}},</p><p>A customer rated their reward visit <strong>{{rating}} stars</strong> and left this private comment:</p><blockquote>{{comment}}</blockquote><p>See all feedback in Dashboard → Feedback. Low ratings are never sent to Google.</p>')
+('feedback_low','Private low-rating feedback','New private feedback at {{business}}','<p>Hi {{name}},</p><p>A customer rated their reward visit <strong>{{rating}} stars</strong> and left this private comment:</p><blockquote>{{comment}}</blockquote><p>See all feedback in Dashboard → Feedback. Every customer is offered the same choice — a Google review or private feedback, side by side — so this customer may still post publicly. A quick, kind follow-up is worth it.</p>')
 ON DUPLICATE KEY UPDATE name=VALUES(name), subject=VALUES(subject), body_html=VALUES(body_html);

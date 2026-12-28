@@ -1,16 +1,16 @@
-<h1 class="h3 fw-bold">🚀 Getting started</h1>
+<h1 class="h3 fw-bold"><span aria-hidden="true">🚀</span> Getting started</h1>
 <div class="card border-0 shadow-sm mb-3"><div class="card-body">
   <div class="d-flex justify-content-between"><strong>Setup progress</strong><span><?= (int)$checklist['done'] ?>/<?= (int)$checklist['total'] ?> · <?= (int)$checklist['percent'] ?>%</span></div>
-  <div class="progress mt-2" style="height:14px"><div class="progress-bar bg-success" style="width:<?= (int)$checklist['percent'] ?>%"></div></div>
+  <div class="progress mt-2" style="height:14px" role="progressbar" aria-label="Setup progress" aria-valuemin="0" aria-valuemax="<?= (int)$checklist['total'] ?>" aria-valuenow="<?= (int)$checklist['done'] ?>"><div class="progress-bar bg-success" style="width:<?= (int)$checklist['percent'] ?>%"></div></div>
   <ul class="list-group list-group-flush mt-3">
     <?php foreach ($checklist['items'] as $item): ?>
     <li class="list-group-item d-flex justify-content-between align-items-center px-0">
-      <span><?= $item['done'] ? '✅' : '⬜' ?> <span class="<?= $item['done'] ? 'text-decoration-line-through text-muted' : '' ?>"><?= e($item['label']) ?></span></span>
+      <span><span aria-hidden="true"><?= $item['done'] ? '✅' : '⬜' ?></span><span class="visually-hidden"><?= $item['done'] ? 'Done:' : 'Not done:' ?></span> <span class="<?= $item['done'] ? 'text-decoration-line-through text-muted' : '' ?>"><?= e($item['label']) ?></span></span>
       <?php if (!$item['done']): ?><a class="btn btn-sm btn-outline-primary" href="<?= e($item['href']) ?>">Do it</a><?php endif; ?>
     </li>
     <?php endforeach; ?>
   </ul>
-  <?php if ($checklist['complete']): ?><div class="alert alert-success mt-3 mb-0">🎉 All set — your loyalty program is fully launched.</div><?php endif; ?>
+  <?php if ($checklist['complete']): ?><div class="alert alert-success mt-3 mb-0"><span aria-hidden="true">🎉</span> All set — your loyalty program is fully launched.</div><?php endif; ?>
   <?php if (!$checklist['dismissed'] && !$checklist['complete']): ?>
   <form method="post" action="/dashboard/checklist/dismiss" class="mt-3"><?= csrf_field() ?>
     <button class="btn btn-sm btn-outline-secondary">Hide checklist from dashboard</button></form>

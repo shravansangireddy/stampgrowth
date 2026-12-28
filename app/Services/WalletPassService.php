@@ -42,6 +42,29 @@ class WalletPassService implements WalletPassProvider
             && (Env::get('GOOGLE_WALLET_SERVICE_ACCOUNT_JSON') || Env::get('GOOGLE_WALLET_PRIVATE_KEY')));
     }
 
+    /**
+     * The shop's public review page for the back of the pass, or null when
+     * no Google listing is connected.
+     *
+     * Ready rather than live: native signing is still demo-mode (no Apple
+     * certificate, no Google service account), so nobody is carrying one of
+     * these passes yet. When the credentials land, the link is already in
+     * the payload — a permanent, quiet door on the back of the card, not a
+     * notification and not tied to stamps. It points at our review page
+     * with src=wallet rather than straight at Google, so the customer still
+     * gets the private-feedback choice and the owner can tell where the
+     * visit came from.
+     */
+    private function reviewUrl(array $business): ?string
+    {
+        try {
+            if (empty($business['slug']) || !ReviewService::hasListing($business)) return null;
+            return ReviewService::publicUrl((string)$business['slug'], null, 'wallet');
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
     private function remaining(array $card): int
     {
         $required = (int)($card['stamps_required'] ?? 0);
@@ -77,8 +100,14 @@ class WalletPassService implements WalletPassProvider
                          ? 'Your reward is ready'
                          : 'Only %@ stamp(s) to your reward'],
                 ],
-                'backFields' => [['key' => 'terms', 'label' => 'Program',
-                    'value' => 'Collect stamps at ' . $business['name'] . '. Reward: ' . ($card['reward_description'] ?? 'Free item')]],
+                'backFields' => array_values(array_filter([
+                    ['key' => 'terms', 'label' => 'Program',
+                        'value' => 'Collect stamps at ' . $business['name'] . '. Reward: ' . ($card['reward_description'] ?? 'Free item')],
+                    // Apple linkifies a plain URL on the back of a pass.
+                    ($reviewUrl = $this->reviewUrl($business))
+                        ? ['key' => 'review', 'label' => 'Leave a Google review', 'value' => $reviewUrl]
+                        : null,
+                ])),
             ],
             'barcodes' => [['format' => 'PKBarcodeFormatQR',
                 'message' => QrService::signedToken(['type' => 'customer', 'customer_id' => (int)$customer['id']], 86400),
@@ -177,6 +206,7 @@ class WalletPassService implements WalletPassProvider
     public function googlePass(array $card, array $business, array $customer): array
     {
         $issuerId = (string)Env::get('GOOGLE_WALLET_ISSUER_ID', 'demo');
+        $reviewUrl = $this->reviewUrl($business);
         $payload = [
             'iss' => Env::get('GOOGLE_WALLET_ISSUER_EMAIL', 'demo@loyaltystamp.test'),
             'aud' => 'google',
@@ -211,9 +241,16 @@ class WalletPassService implements WalletPassProvider
                     ]] : [],
                     'barcode' => ['type' => 'QR_CODE',
                         'value' => QrService::signedToken(['type' => 'customer', 'customer_id' => (int)$customer['id']], 86400)],
+                    // Details view of the pass, where Google puts links.
+                    'linksModuleData' => $reviewUrl ? ['uris' => [[
+                        'uri' => $reviewUrl,
+                        'description' => 'Leave a Google review',
+                        'id' => 'review',
+                    ]]] : null,
                 ]],
             ],
         ];
+        if (!$reviewUrl) unset($payload['payload']['loyaltyObjects'][0]['linksModuleData']);
         if (!self::googleConfigured()) {
             $payload['_signature'] = hash_hmac('sha256', json_encode($payload), QrService::secret());
             $payload['_demo_mode'] = true;
@@ -297,7 +334,12 @@ class WalletPassService implements WalletPassProvider
         } catch (\Throwable $e) {
             return ['sent' => 0, 'demo' => 0, 'failed' => 0];
         }
+        $loyalty = [];
         foreach ($rows as $row) {
+            // A reviews-only shop's passes are paused with its cards.
+            $bid = (int)$row['business_id'];
+            $loyalty[$bid] ??= PlanService::hasLoyalty($bid);
+            if (!$loyalty[$bid]) continue;
             try {
                 if ($row['platform'] === 'google' && self::googleConfigured()) {
                     self::googlePatchObject($row);

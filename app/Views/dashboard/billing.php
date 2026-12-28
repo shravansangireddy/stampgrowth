@@ -1,15 +1,16 @@
+<?php $isReviews = ($subscription['plan_slug'] ?? '') === 'reviews'; ?>
 <h1 class="h3 fw-bold">Billing</h1>
 <?php if (!empty($referredBonus)): ?>
 <div class="alert alert-success">🎉 <strong>You joined via referral: 1 month free
 <?= $referredBonus['status'] === 'applied' ? 'applied' : 'pending' ?>.</strong>
 Your trial was extended by 30 days<?php if (!empty($subscription['trial_ends_at']) && ($subscription['status'] ?? '') === 'trialing'): ?>
 — first charge <?= e(date('M j, Y', strtotime($subscription['trial_ends_at']))) ?><?php endif; ?>.
-<a href="/dashboard/referrals">Track referral bonuses</a></div>
+<?php if (!$isReviews): ?><a href="/dashboard/referrals">Track referral bonuses</a><?php endif; ?></div>
 <?php endif; ?>
 <?php if (!empty($bonusBalance)): ?>
 <div class="alert alert-success">🎁 <strong><?= (int)$bonusBalance ?> referral free month<?= (int)$bonusBalance === 1 ? '' : 's' ?> remaining.</strong>
 One month is applied automatically at each renewal as a $0 invoice.
-<a href="/dashboard/referrals">Bonus tracking</a></div>
+<?php if (!$isReviews): ?><a href="/dashboard/referrals">Bonus tracking</a><?php endif; ?></div>
 <?php endif; ?>
 <?php if (empty($paypalConfigured) && empty($stripeConfigured)): ?>
 <div class="alert alert-info">💳 <strong>Checkout is being connected.</strong> Please contact support to start or change
@@ -34,7 +35,7 @@ charged only when the trial ends; cancel anytime before then and you pay nothing
 <div class="alert alert-success">💳 Payment method saved — nothing was charged today.</div>
 <?php endif; ?>
 <?php if ($readOnly): ?>
-<div class="alert alert-danger">🔒 Your account is <strong>read-only</strong> because payment failed and the 7-day grace period ended. Choose a plan below to restore full access. Customers keep their cards and stamps.</div>
+<div class="alert alert-danger">🔒 Your account is <strong>read-only</strong> because payment failed and the 7-day grace period ended. Choose a plan below to restore full access. <?= $isReviews ? 'Your review page and notes stay where they are.' : 'Customers keep their cards and stamps.' ?></div>
 <?php elseif ($inGrace): ?>
 <div class="alert alert-warning">⚠️ Payment failed — you are in the 7-day grace period (until <?= e($subscription['grace_ends_at']) ?>). Please update billing to avoid read-only mode.</div>
 <?php endif; ?>
@@ -50,8 +51,13 @@ charged only when the trial ends; cancel anytime before then and you pay nothing
   <hr>
   <div class="row text-center">
     <div class="col-4"><div class="text-muted small">Locations</div><strong><?= $usage['locations_used'] ?> / <?= (int)$usage['plan']['max_locations'] < 0 ? '∞' : (int)$usage['plan']['max_locations'] ?></strong></div>
+    <?php if ($isReviews): ?>
+    <div class="col-4"><div class="text-muted small">Plan type</div><strong>Reviews only</strong></div>
+    <div class="col-4"><div class="text-muted small">Stamp card</div><strong><?= (int)$usage['customers'] > 0 ? (int)$usage['customers'] . ' customers kept, locked' : 'Not included' ?></strong></div>
+    <?php else: ?>
     <div class="col-4"><div class="text-muted small">Staff <span class="d-block">(you don't count)</span></div><strong><?= $usage['sellers_used'] ?> / <?= (int)$usage['plan']['max_sellers'] < 0 ? '∞' : (int)$usage['plan']['max_sellers'] ?></strong></div>
     <div class="col-4"><div class="text-muted small">Customers</div><strong><?= $usage['customers'] ?></strong></div>
+    <?php endif; ?>
   </div>
   <hr>
   <div class="row align-items-center">
@@ -121,8 +127,15 @@ charged only when the trial ends; cancel anytime before then and you pay nothing
 <?php if (!empty($founding) && ($founding['seats_left'] === null || $founding['seats_left'] > 0)): ?>
 <div class="alert alert-warning">🎉 <strong>Founding members:</strong> <?= (int)$founding['discount_percent'] ?>% off with code
 <code><?= e($founding['code']) ?></code><?php if ($founding['seats_left'] !== null): ?> — <?= (int)$founding['seats_left'] ?> of <?= (int)$founding['seats_total'] ?> seats left<?php endif; ?>.
-Refer a business: they get 1 month free, you get 6 months free after their first payment:
-<a href="/dashboard/referrals">your referral link</a>.</div>
+<?php if (!$isReviews): ?>Refer a business: they get 1 month free, you get 6 months free after their first payment:
+<a href="/dashboard/referrals">your referral link</a>.<?php endif; ?></div>
+<?php endif; ?>
+<?php if (!empty($subscription['pending_plan_id'])):
+  $pendingPlan = null; foreach ($plans as $pp) if ((int)$pp['id'] === (int)$subscription['pending_plan_id']) $pendingPlan = $pp; ?>
+<div class="alert alert-info">Downgrade to <strong><?= e($pendingPlan['name'] ?? 'your new plan') ?></strong>
+(<?= e($subscription['pending_billing_interval'] ?? 'monthly') ?>) is scheduled for
+<strong><?= e(!empty($subscription['pending_effective_at']) ? date('M j, Y', strtotime($subscription['pending_effective_at'])) : 'the end of your current billing period') ?></strong>.
+You keep your current plan until then. Picking your current plan below cancels the downgrade.</div>
 <?php endif; ?>
 <h2 class="h4 fw-bold">Change plan</h2>
 <p class="text-muted"><?php if (($subscription['status'] ?? '') === 'trialing'): ?>
@@ -132,26 +145,43 @@ Yearly = 2 months free.</p>
 <div class="row g-3 mb-4">
 <?php foreach ($plans as $plan): $current = (int)($subscription['plan_id'] ?? 0) === (int)$plan['id'];
   $preselected = !empty($preselectPlan) && $preselectPlan === $plan['slug']; ?>
-<div class="col-md-4"><div class="card h-100 shadow-sm <?= $current || $preselected ? 'border-primary border-2' : '' ?>"><div class="card-body d-flex flex-column">
+<div class="col-md-6 col-xl-3"><div class="card h-100 shadow-sm <?= $current || $preselected ? 'border-primary border-2' : '' ?>"><div class="card-body d-flex flex-column">
   <h3 class="h5 fw-bold"><?= e($plan['name']) ?> <?= $current ? '<span class="badge text-bg-primary">current</span>' : '' ?>
   <?= $preselected && !$current ? '<span class="badge text-bg-success">recommended</span>' : '' ?></h3>
   <p class="text-muted small"><?= e($plan['description']) ?></p>
   <div class="fs-3 fw-bold">$<?= e(number_format((float)$plan['price_monthly'],2)) ?><span class="fs-6 text-muted">/mo</span></div>
   <div class="text-muted small mb-3">$<?= e(number_format(\App\Services\CardDesignService::intervalPrice($plan, 'quarterly'),2)) ?>/quarter (save 10%) · or $<?= e(number_format((float)$plan['price_yearly'],2)) ?>/year (2 months free)</div>
+  <?php if ($plan['slug'] === 'reviews'): ?>
+  <ul class="small flex-grow-1">
+    <li>1 location, reviews only</li>
+    <li>Review QR, posters, private feedback, analytics, alerts</li>
+    <li>Google monitoring + 50 AI drafts a month, once Google approves us</li>
+    <li class="text-muted">No stamp cards, customers, campaigns, staff app or API</li>
+  </ul>
+  <?php if (!$isReviews): ?>
+  <div class="alert alert-warning small py-2">Once this plan is active, your cards, customers, stamps,
+  rewards, API keys and webhooks are <strong>kept but locked</strong>. Stamps stop, campaigns and win-back
+  pause, and customers see their card as paused. Moving back to GROWTH or PREMIUM unlocks everything where
+  you left it — nothing is deleted and nothing expires while it's locked.</div>
+  <?php endif; ?>
+  <?php else: ?>
   <ul class="small flex-grow-1">
     <li><?= (int)$plan['max_locations'] < 0 ? 'Unlimited locations' : (int)$plan['max_locations'] . ' location(s)' ?></li>
     <li><?= (int)$plan['max_sellers'] < 0 ? 'Unlimited employees' : (int)$plan['max_sellers'] . ' staff profiles, owner not counted' ?></li>
+    <?php if ($isReviews && $plan['slug'] === 'lite'): ?><li class="text-danger">LITE has no review alerts, monitoring, analytics or AI drafts — you'd lose those.</li><?php endif; ?>
+    <?php if ($isReviews && $plan['slug'] !== 'lite'): ?><li>Keeps your reviews and adds the stamp card</li><?php endif; ?>
   </ul>
-  <form method="post" action="/dashboard/billing/checkout">
+  <?php endif; ?>
+  <form method="post" action="/dashboard/billing/checkout"<?= $plan['slug'] === 'reviews' && !$isReviews ? ' onsubmit="return confirm(\'Switch to REVIEWS? Your stamp card, customers, stamps and rewards will be kept but locked, and campaigns will pause. You can move back any time.\')"' : '' ?>>
     <?= csrf_field() ?><input type="hidden" name="plan_id" value="<?= (int)$plan['id'] ?>">
     <div class="input-group mb-2">
-      <select name="interval" class="form-select">
+      <select name="interval" class="form-select" aria-label="Interval">
         <option value="monthly">Monthly</option>
         <option value="quarterly">Quarterly (save 10%)</option>
         <option value="yearly">Yearly (2 mo free)</option>
       </select>
       <input name="coupon" class="form-control" placeholder="Coupon (optional)"
-             value="<?= !empty($founding) && ($founding['seats_left'] === null || $founding['seats_left'] > 0) ? e($founding['code']) : '' ?>">
+             value="<?= !empty($founding) && ($founding['seats_left'] === null || $founding['seats_left'] > 0) ? e($founding['code']) : '' ?>" aria-label="Coupon (optional)">
     </div>
     <?php if (!empty($stripeConfigured)): ?>
     <button class="btn btn-primary w-100 fw-bold" name="provider" value="stripe">

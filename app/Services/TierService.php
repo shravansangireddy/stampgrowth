@@ -108,7 +108,16 @@ class TierService
     public static function refreshAll(int $limit = 2000): array
     {
         $rows = DB::all('SELECT business_id, customer_id FROM business_customers LIMIT ' . (int)$limit);
-        foreach ($rows as $row) self::refresh((int)$row['business_id'], (int)$row['customer_id']);
-        return ['refreshed' => count($rows)];
+        $loyalty = [];
+        $refreshed = 0;
+        foreach ($rows as $row) {
+            $bid = (int)$row['business_id'];
+            // REVIEWS shops keep their tier cache exactly as it was.
+            $loyalty[$bid] ??= PlanService::hasLoyalty($bid);
+            if (!$loyalty[$bid]) continue;
+            self::refresh($bid, (int)$row['customer_id']);
+            $refreshed++;
+        }
+        return ['refreshed' => $refreshed];
     }
 }

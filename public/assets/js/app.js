@@ -34,6 +34,63 @@ document.addEventListener('DOMContentLoaded', function () {
       }, 0);
     });
   });
+
+  // Login accessibility (build 20261224b).
+  // After a failed login the server renders an error summary; move focus
+  // to it so keyboard and screen reader users land on the problem, with
+  // the fields already linked to it via aria-describedby.
+  var focusTarget = document.querySelector('[data-focus-on-load]');
+  if (focusTarget) focusTarget.focus();
+  // Show/hide toggles for password and PIN fields (aria-pressed).
+  document.querySelectorAll('[data-toggle-visibility]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var field = document.getElementById(btn.getAttribute('data-toggle-visibility'));
+      if (!field) return;
+      var show = field.type === 'password';
+      field.type = show ? 'text' : 'password';
+      btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+      btn.textContent = show ? 'Hide' : 'Show';
+      var noun = field.id === 'login-pin' ? 'PIN' : 'password';
+      btn.setAttribute('aria-label', (show ? 'Hide ' : 'Show ') + noun);
+      field.focus();
+    });
+  });
+  // Complete the ARIA tab pattern Bootstrap starts: roving tabindex plus
+  // Arrow/Home/End keys (Bootstrap activates on click; selection follows
+  // focus, per APG). Tab clicks keep tabindex in sync too.
+  document.querySelectorAll('[role="tablist"]').forEach(function (list) {
+    var tabs = Array.prototype.slice.call(list.querySelectorAll('[role="tab"]'));
+    function sync() {
+      tabs.forEach(function (t) {
+        t.tabIndex = t.getAttribute('aria-selected') === 'true' ? 0 : -1;
+      });
+    }
+    tabs.forEach(function (tab, i) {
+      tab.addEventListener('click', function () { setTimeout(sync, 0); });
+      tab.addEventListener('keydown', function (e) {
+        var next = null;
+        if (e.key === 'ArrowRight') next = tabs[(i + 1) % tabs.length];
+        else if (e.key === 'ArrowLeft') next = tabs[(i - 1 + tabs.length) % tabs.length];
+        else if (e.key === 'Home') next = tabs[0];
+        else if (e.key === 'End') next = tabs[tabs.length - 1];
+        if (!next) return;
+        e.preventDefault();
+        next.focus();
+        next.click();
+        setTimeout(sync, 0);
+      });
+    });
+    sync();
+  });
+  // FAQ accordions (20261224c): Bootstrap collapse toggles aria-expanded
+  // on the trigger itself; this sync is a safety net so the state can
+  // never drift from the panel, whichever Bootstrap version ships.
+  document.querySelectorAll('.accordion-collapse').forEach(function (panel) {
+    var btn = document.querySelector('[aria-controls="' + panel.id + '"]');
+    if (!btn) return;
+    panel.addEventListener('shown.bs.collapse', function () { btn.setAttribute('aria-expanded', 'true'); });
+    panel.addEventListener('hidden.bs.collapse', function () { btn.setAttribute('aria-expanded', 'false'); });
+  });
   // Back/forward cache can restore a page mid-submit; hand the buttons back.
   window.addEventListener('pageshow', function () {
     document.querySelectorAll('form[data-sg-submitting]').forEach(function (f) {

@@ -1,4 +1,4 @@
-<h1 class="h3 fw-bold">🧲 Sales CRM</h1>
+<h1 class="h3 fw-bold"><span aria-hidden="true">🧲</span> Sales CRM</h1>
 <div class="row g-3 mb-3">
   <?php foreach ($statuses as $s): ?>
   <div class="col"><a class="text-decoration-none" href="/admin/crm?status=<?= e($s) ?>">
@@ -29,8 +29,8 @@
 <canvas id="funnelChart" height="70" class="mb-3"></canvas>
 <div class="card border-0 shadow-sm mb-3"><div class="card-body">
   <form method="get" class="d-flex gap-2 flex-wrap">
-    <input name="q" class="form-control" style="max-width:320px" placeholder="Search name, business, email" value="<?= e($q) ?>">
-    <select name="status" class="form-select" style="max-width:180px">
+    <input name="q" class="form-control" style="max-width:320px" placeholder="Search name, business, email" value="<?= e($q) ?>" aria-label="Search name, business, email">
+    <select name="status" class="form-select" style="max-width:180px" aria-label="Status">
       <option value="">All statuses</option>
       <?php foreach ($statuses as $s): ?><option value="<?= e($s) ?>" <?= $status === $s ? 'selected' : '' ?>><?= e(ucfirst($s)) ?></option><?php endforeach; ?>
     </select>
@@ -55,10 +55,10 @@
   <h2 class="h5">Add lead manually</h2>
   <form method="post" action="/admin/crm" class="row g-2">
     <?= csrf_field() ?>
-    <div class="col-md-3"><input name="name" class="form-control" placeholder="Name" required></div>
-    <div class="col-md-3"><input name="business_name" class="form-control" placeholder="Business"></div>
-    <div class="col-md-3"><input name="email" type="email" class="form-control" placeholder="Email"></div>
-    <div class="col-md-2"><input name="phone" class="form-control" placeholder="Phone"></div>
+    <div class="col-md-3"><input name="name" class="form-control" placeholder="Name" required aria-label="Name"></div>
+    <div class="col-md-3"><input name="business_name" class="form-control" placeholder="Business" aria-label="Business"></div>
+    <div class="col-md-3"><input name="email" type="email" class="form-control" placeholder="Email" aria-label="Email"></div>
+    <div class="col-md-2"><input name="phone" class="form-control" placeholder="Phone" aria-label="Phone"></div>
     <div class="col-md-1"><button class="btn btn-primary w-100">Add</button></div>
   </form>
 </div></div>

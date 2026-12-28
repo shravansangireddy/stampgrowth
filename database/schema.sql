@@ -38,10 +38,16 @@ CREATE TABLE IF NOT EXISTS businesses (
   primary_color VARCHAR(20) NOT NULL DEFAULT '#6d28d9',
   secondary_color VARCHAR(20) NOT NULL DEFAULT '#f59e0b',
   custom_domain VARCHAR(190) NULL,
+  website_url VARCHAR(255) NULL,
   business_code VARCHAR(30) NOT NULL UNIQUE,
   referral_code VARCHAR(40) NULL UNIQUE,
   referred_by_business_id INT UNSIGNED NULL,
   google_review_url VARCHAR(500) NULL,
+  google_place_id VARCHAR(255) NULL,
+  review_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  site_audit_enabled TINYINT(1) NOT NULL DEFAULT 0,
+  review_cooldown_days INT NOT NULL DEFAULT 90,
+  review_milestone_stamps INT NOT NULL DEFAULT 5,
   avg_order_value DECIMAL(10,2) NOT NULL DEFAULT 12.00,
   double_stamp_until DATETIME NULL,
   referral_bonus_stamps INT NOT NULL DEFAULT 1,
@@ -57,6 +63,7 @@ CREATE TABLE IF NOT EXISTS businesses (
   qr_style VARCHAR(40) NULL,
   qr_color VARCHAR(20) NULL,
   qr_bg_color VARCHAR(20) NULL,
+  qr_module_style VARCHAR(20) NOT NULL DEFAULT 'classic',
   qr_center_logo TINYINT(1) NOT NULL DEFAULT 0,
   status ENUM('active','suspended') NOT NULL DEFAULT 'active',
   timezone VARCHAR(60) NOT NULL DEFAULT 'America/New_York',
@@ -91,6 +98,7 @@ CREATE TABLE IF NOT EXISTS locations (
   lng DECIMAL(10,7) NULL,
   google_maps_url VARCHAR(500) NULL,
   google_review_url VARCHAR(500) NULL,
+  google_place_id VARCHAR(255) NULL,
   hours_json JSON NULL,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -109,6 +117,11 @@ CREATE TABLE IF NOT EXISTS staff_locations (
   CONSTRAINT fk_sl_location FOREIGN KEY (location_id) REFERENCES locations(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Four plans live here (seed.sql / migration 015): LITE, GROWTH and
+-- PREMIUM run the stamp card; REVIEWS ($24.99, one location, no staff
+-- profiles) is Google reviews only. plan_features decides what each one
+-- unlocks, including loyalty_program and review_analytics, and
+-- PlanService::FEATURE_MATRIX mirrors the rows for the tests.
 CREATE TABLE IF NOT EXISTS plans (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(80) NOT NULL,
@@ -165,6 +178,10 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   coupon_code VARCHAR(60) NULL,
   -- Referral bonus free-month balance cache (006; ledger is source of truth).
   bonus_months_balance INT NOT NULL DEFAULT 0,
+  -- Scheduled downgrade (018): local plan flips at pending_effective_at.
+  pending_plan_id INT UNSIGNED NULL,
+  pending_billing_interval VARCHAR(20) NULL,
+  pending_effective_at DATETIME NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_subs_business (business_id),
@@ -557,6 +574,7 @@ CREATE TABLE IF NOT EXISTS support_tickets (
   user_id INT UNSIGNED NOT NULL,
   subject VARCHAR(255) NOT NULL,
   body TEXT NOT NULL,
+  category VARCHAR(30) NOT NULL DEFAULT 'general',
   priority ENUM('low','normal','high','urgent') NOT NULL DEFAULT 'normal',
   status ENUM('open','pending','closed') NOT NULL DEFAULT 'open',
   assigned_to INT UNSIGNED NULL,
@@ -781,6 +799,20 @@ CREATE TABLE IF NOT EXISTS onboarding_checklist (
   CONSTRAINT fk_checklist_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Starter-kit ticks (016): owner's manual steps apart from auto downloads.
+CREATE TABLE IF NOT EXISTS onboarding_step_completions (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  business_id INT UNSIGNED NOT NULL,
+  step_key VARCHAR(60) NOT NULL,
+  source ENUM('manual','auto') NOT NULL DEFAULT 'manual',
+  completed_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_onboarding_step (business_id, step_key),
+  INDEX idx_onboarding_step_key (step_key, completed_at),
+  CONSTRAINT fk_onboarding_step_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS drip_emails (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   business_id INT UNSIGNED NOT NULL,
@@ -938,6 +970,7 @@ CREATE TABLE IF NOT EXISTS feedback (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   business_id INT UNSIGNED NOT NULL,
   customer_id INT UNSIGNED NULL,
+  location_id INT UNSIGNED NULL,
   redemption_id INT UNSIGNED NULL,
   reward_id INT UNSIGNED NULL,
   token VARCHAR(64) NOT NULL UNIQUE,
@@ -946,11 +979,16 @@ CREATE TABLE IF NOT EXISTS feedback (
   status ENUM('pending','submitted') NOT NULL DEFAULT 'pending',
   is_private TINYINT(1) NOT NULL DEFAULT 0,
   redirected_to_google TINYINT(1) NOT NULL DEFAULT 0,
+  -- 012: owner follow-up + where the feedback came from (wallet/public page)
+  handled_at DATETIME NULL,
+  handled_by INT UNSIGNED NULL,
+  source VARCHAR(20) NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   submitted_at DATETIME NULL,
   INDEX idx_feedback_business (business_id, submitted_at),
   CONSTRAINT fk_feedback_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,
-  CONSTRAINT fk_feedback_customer FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL
+  CONSTRAINT fk_feedback_customer FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL,
+  CONSTRAINT fk_feedback_location FOREIGN KEY (location_id) REFERENCES locations(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS geofence_settings (
@@ -1105,3 +1143,542 @@ CREATE TABLE IF NOT EXISTS promo_codes (
   CONSTRAINT fk_promo_reward FOREIGN KEY (reward_id) REFERENCES rewards(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Google review collection (build 20261220a, migration 011). One row per
+-- ask, whatever triggered it, which is what makes the per-customer cooldown
+-- hold across triggers. clicked_at means the customer opened the Google
+-- review page via /r/{token}; Google doesn't report who actually reviewed,
+-- so nothing here claims a review happened. source_id has no foreign key on
+-- purpose: a reward for redemption/reward_unlocked, a stamp for milestone.
+CREATE TABLE IF NOT EXISTS review_requests (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  business_id INT UNSIGNED NOT NULL,
+  location_id INT UNSIGNED NULL,
+  customer_id INT UNSIGNED NULL,
+  trigger_type ENUM('redemption','reward_unlocked','milestone','manual','public_page','api') NOT NULL,
+  source_id INT UNSIGNED NULL,
+  token VARCHAR(64) NOT NULL UNIQUE,
+  channel VARCHAR(30) NOT NULL DEFAULT 'wallet',
+  -- 012: public-page scans reuse this table with customer_id NULL; source is
+  -- qr/nfc/receipt/wallet/link, visitor_hash a salted hash (never a raw IP),
+  -- idempotency_key guards POST /api/v1/review-requests replays.
+  source VARCHAR(20) NULL,
+  visitor_hash CHAR(64) NULL,
+  idempotency_key VARCHAR(128) NULL,
+  shown_at DATETIME NULL,
+  clicked_at DATETIME NULL,
+  dismissed_at DATETIME NULL,
+  feedback_id INT UNSIGNED NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_review_business (business_id, created_at),
+  INDEX idx_review_customer (business_id, customer_id, created_at),
+  INDEX idx_review_pending (customer_id, created_at),
+  UNIQUE KEY uq_review_idempotency (business_id, idempotency_key),
+  INDEX idx_review_visitor (business_id, visitor_hash, created_at),
+  CONSTRAINT fk_review_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,
+  CONSTRAINT fk_review_location FOREIGN KEY (location_id) REFERENCES locations(id) ON DELETE SET NULL,
+  CONSTRAINT fk_review_customer FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL,
+  CONSTRAINT fk_review_feedback FOREIGN KEY (feedback_id) REFERENCES feedback(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Review Phases 2-4 (build 20261220b, migration 012).
+-- "Joined after visiting the review page" — deliberately not "left a review".
+CREATE TABLE IF NOT EXISTS review_joins (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  business_id INT UNSIGNED NOT NULL,
+  location_id INT UNSIGNED NULL,
+  customer_id INT UNSIGNED NOT NULL,
+  review_request_id INT UNSIGNED NULL,
+  source VARCHAR(20) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_review_join (business_id, customer_id),
+  INDEX idx_review_joins_business (business_id, created_at),
+  CONSTRAINT fk_rjoin_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,
+  CONSTRAINT fk_rjoin_location FOREIGN KEY (location_id) REFERENCES locations(id) ON DELETE SET NULL,
+  CONSTRAINT fk_rjoin_customer FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE,
+  CONSTRAINT fk_rjoin_request FOREIGN KEY (review_request_id) REFERENCES review_requests(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Public listing totals over time. Manual entry always; places_api only via
+-- the official Places API (New) when GOOGLE_PLACES_API_KEY is configured.
+-- No scraping, and a rising total is a correlation, never attributed proof.
+CREATE TABLE IF NOT EXISTS review_snapshots (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  business_id INT UNSIGNED NOT NULL,
+  location_id INT UNSIGNED NULL,
+  rating DECIMAL(2,1) NULL,
+  review_count INT NOT NULL,
+  source ENUM('manual','places_api') NOT NULL DEFAULT 'manual',
+  captured_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_by INT UNSIGNED NULL,
+  INDEX idx_rsnap_business (business_id, location_id, captured_at),
+  CONSTRAINT fk_rsnap_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,
+  CONSTRAINT fk_rsnap_location FOREIGN KEY (location_id) REFERENCES locations(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Interim review alerts (build 20261220c, migration 013). Until Business
+-- Profile API access exists Google shares only a listing's public rating and
+-- review count, so cron polls those two numbers through the official Places
+-- API (New) for GROWTH+ listings and alerts when a total moves. No scraping,
+-- no review text and no reviewer names anywhere here; external_review_id and
+-- stars exist now so Phase C's real reviews join the same inbox. Private
+-- 1-3 star feedback is recorded on every plan, so upgrading reveals history
+-- rather than an empty inbox. The review_alerts plan feature itself is seeded
+-- in seed.sql.
+CREATE TABLE IF NOT EXISTS review_alerts (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  business_id INT UNSIGNED NOT NULL,
+  location_id INT UNSIGNED NULL,
+  -- VARCHAR, not ENUM: 'new_review' arrives with Business Profile access,
+  -- and adding a type shouldn't need a schema change on a live table.
+  -- Today: count_increase, count_decrease, rating_change, private_feedback.
+  alert_type VARCHAR(40) NOT NULL,
+  -- places_api, private_feedback, and later gbp. Same reasoning as above.
+  source VARCHAR(30) NOT NULL,
+  feedback_id INT UNSIGNED NULL,
+  external_review_id VARCHAR(255) NULL,
+  stars TINYINT NULL,
+  previous_count INT NULL,
+  current_count INT NULL,
+  count_delta INT NULL,
+  previous_rating DECIMAL(2,1) NULL,
+  current_rating DECIMAL(2,1) NULL,
+  listing_url VARCHAR(500) NULL,
+  payload_json TEXT NULL,
+  status ENUM('new','snoozed','handled') NOT NULL DEFAULT 'new',
+  snooze_until DATETIME NULL,
+  handled_at DATETIME NULL,
+  handled_by INT UNSIGNED NULL,
+  -- Delivery bookkeeping. emailed_at / push_sent_at mean that channel really
+  -- went out; instant_processed_at means the instant path has dealt with the
+  -- row (including "both channels off" and "owner handled it in the inbox
+  -- first"), which is what stops cron reconsidering it every five minutes.
+  -- digest_sent_at is the same idea for the daily digest cycle.
+  emailed_at DATETIME NULL,
+  push_sent_at DATETIME NULL,
+  digest_sent_at DATETIME NULL,
+  instant_processed_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  -- One inbox row per private feedback note, however often the hook runs.
+  -- MySQL lets a unique key hold any number of NULLs, so Places alerts
+  -- (feedback_id NULL) don't collide with each other.
+  UNIQUE KEY uq_ralert_feedback (feedback_id),
+  UNIQUE KEY uq_ralert_external (business_id, external_review_id),
+  INDEX idx_ralert_inbox (business_id, status, created_at),
+  INDEX idx_ralert_business (business_id, created_at),
+  INDEX idx_ralert_pending (instant_processed_at, digest_sent_at, created_at),
+  CONSTRAINT fk_ralert_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,
+  -- Deleting a location shouldn't erase the alerts it produced.
+  CONSTRAINT fk_ralert_location FOREIGN KEY (location_id) REFERENCES locations(id) ON DELETE SET NULL,
+  CONSTRAINT fk_ralert_feedback FOREIGN KEY (feedback_id) REFERENCES feedback(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS review_alert_preferences (
+  business_id INT UNSIGNED NOT NULL PRIMARY KEY,
+  email_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  push_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  delivery ENUM('instant','daily_digest') NOT NULL DEFAULT 'instant',
+  quiet_hours_enabled TINYINT(1) NOT NULL DEFAULT 0,
+  -- 'H:i' in the shop's own timezone (businesses.timezone). Overnight
+  -- windows like 22:00-08:00 are the normal case, not an error.
+  quiet_start VARCHAR(5) NOT NULL DEFAULT '22:00',
+  quiet_end VARCHAR(5) NOT NULL DEFAULT '08:00',
+  weekly_report_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  -- Reviews the count must move before we bother the owner. The baseline
+  -- holds still until this is crossed, so +1, +1, +1 against a threshold
+  -- of 3 alerts on the third one instead of never alerting at all.
+  min_count_change INT NOT NULL DEFAULT 1,
+  -- Scheduler markers for the digest / weekly cycles, stamped even when a
+  -- cycle had nothing to send, so an alert at 3pm doesn't trigger that
+  -- morning's digest late. They are not proof an email went out.
+  last_digest_at DATETIME NULL,
+  last_weekly_report_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_ralertprefs_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- location_id 0 is the business-level ("main") listing. A real NULL can't
+-- sit in the unique key without letting duplicate main rows in, so the
+-- sentinel earns its keep; the price is no foreign key on location_id,
+-- because 0 isn't a location. Queries always start from businesses and
+-- locations and join this table, so a state row left behind by a deleted
+-- location is simply never read again.
+CREATE TABLE IF NOT EXISTS review_monitoring_state (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  business_id INT UNSIGNED NOT NULL,
+  location_id INT UNSIGNED NOT NULL DEFAULT 0,
+  place_id VARCHAR(255) NOT NULL,
+  -- The alert baseline: the totals the next poll is compared against. These
+  -- only move when an alert fires (or the Place ID changes), which is what
+  -- lets small moves accumulate towards min_count_change.
+  last_count INT NULL,
+  last_rating DECIMAL(2,1) NULL,
+  -- What the most recent poll actually saw, threshold or not. The dashboard
+  -- shows these, because showing a held baseline as "your current total"
+  -- would be quietly wrong for any shop that raised its threshold.
+  observed_count INT NULL,
+  observed_rating DECIMAL(2,1) NULL,
+  last_polled_at DATETIME NULL,
+  next_poll_at DATETIME NULL,
+  -- Google's status word only (NOT_FOUND, RESOURCE_EXHAUSTED, ...). The error
+  -- message can echo request details and never reaches the database.
+  last_error VARCHAR(60) NULL,
+  consecutive_failures INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_rmonitor_listing (business_id, location_id),
+  INDEX idx_rmonitor_due (next_poll_at),
+  CONSTRAINT fk_rmonitor_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Google Business Profile monitoring + AI reply drafts (build 20261220d,
+-- migration 014). When an owner connects their own profile through OAuth,
+-- Google hands us that shop's reviews through the official Business Profile
+-- APIs and lets them reply from the dashboard; there's no scraping path and
+-- nowhere for a competitor's reviews to land. Tokens are AES-256-GCM
+-- ciphertext only, review words are purged 30 days after Google last
+-- returned them (stars, dates and reply_state stay), and a disconnect
+-- deletes the connection, listings and reviews while the alert inbox keeps
+-- its text-free history. The review_monitoring and ai_reply_drafts plan
+-- features are seeded in seed.sql — ai_reply_drafts' value is the monthly
+-- allowance (0/50/300), which PlanService reads as both gate and limit.
+CREATE TABLE IF NOT EXISTS gbp_connections (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  business_id INT UNSIGNED NOT NULL,
+  -- AES-256-GCM ciphertext, 'v1.' prefixed (CryptoService).
+  access_token_enc TEXT NULL,
+  refresh_token_enc TEXT NULL,
+  token_expires_at DATETIME NULL,
+  scopes VARCHAR(500) NULL,
+  google_email VARCHAR(190) NULL,
+  -- connected, or revoked when Google answers invalid_grant on refresh.
+  status VARCHAR(30) NOT NULL DEFAULT 'connected',
+  connected_by INT UNSIGNED NULL,
+  connected_at DATETIME NULL,
+  -- Google's status or error word only (invalid_grant, HTTP_500, ...).
+  last_error VARCHAR(60) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_gbpconn_business (business_id),
+  CONSTRAINT fk_gbpconn_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS gbp_locations (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  business_id INT UNSIGNED NOT NULL,
+  -- Resource names as Google spells them: 'accounts/{id}', 'locations/{id}'.
+  google_account_name VARCHAR(255) NOT NULL,
+  google_location_name VARCHAR(255) NOT NULL,
+  title VARCHAR(255) NULL,
+  address VARCHAR(500) NULL,
+  place_id VARCHAR(255) NULL,
+  location_id INT UNSIGNED NULL,
+  sync_enabled TINYINT(1) NOT NULL DEFAULT 0,
+  -- NULL is the baseline marker: the first sync stores existing reviews
+  -- without alerting on any of them.
+  last_synced_at DATETIME NULL,
+  next_sync_at DATETIME NULL,
+  consecutive_failures INT NOT NULL DEFAULT 0,
+  last_error VARCHAR(60) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_gbploc_listing (business_id, google_location_name),
+  INDEX idx_gbploc_due (sync_enabled, next_sync_at),
+  INDEX idx_gbploc_place (place_id),
+  CONSTRAINT fk_gbploc_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,
+  CONSTRAINT fk_gbploc_location FOREIGN KEY (location_id) REFERENCES locations(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS google_reviews (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  business_id INT UNSIGNED NOT NULL,
+  gbp_location_id INT UNSIGNED NOT NULL,
+  location_id INT UNSIGNED NULL,
+  -- Google's reviewId; the full resource name is rebuilt when we reply.
+  external_review_id VARCHAR(255) NOT NULL,
+  stars TINYINT NULL,
+  comment TEXT NULL,
+  reviewer_name VARCHAR(190) NULL,
+  review_created_at DATETIME NULL,
+  review_updated_at DATETIME NULL,
+  reply_comment TEXT NULL,
+  reply_updated_at DATETIME NULL,
+  -- 'replied' or NULL. Survives the 30-day purge, so "needs a response"
+  -- stays honest after the reply text is gone.
+  reply_state VARCHAR(30) NULL,
+  content_fetched_at DATETIME NULL,
+  content_purged_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_greview_external (business_id, external_review_id),
+  INDEX idx_greview_business (business_id, review_created_at),
+  INDEX idx_greview_location (gbp_location_id, review_created_at),
+  INDEX idx_greview_fetched (content_fetched_at),
+  CONSTRAINT fk_greview_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,
+  CONSTRAINT fk_greview_gbplocation FOREIGN KEY (gbp_location_id) REFERENCES gbp_locations(id) ON DELETE CASCADE,
+  CONSTRAINT fk_greview_location FOREIGN KEY (location_id) REFERENCES locations(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS review_ai_settings (
+  business_id INT UNSIGNED NOT NULL PRIMARY KEY,
+  tone VARCHAR(40) NOT NULL DEFAULT 'warm',
+  sign_off VARCHAR(190) NULL,
+  low_rating_contact VARCHAR(255) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_raisettings_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_draft_usage (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  business_id INT UNSIGNED NOT NULL,
+  `month` CHAR(7) NOT NULL,
+  drafts_used INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_aidraft_month (business_id, `month`),
+  CONSTRAINT fk_aidraft_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Admin tracking (same build). Subscriptions are updated in place when a
+-- shop changes plan, so before this table there was no way at all to answer
+-- "how many REVIEWS shops moved to GROWTH?" — the previous plan simply
+-- wasn't anywhere. Rows start the day this ships; the admin page says so
+-- instead of implying a quiet history.
+CREATE TABLE IF NOT EXISTS subscription_plan_changes (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  business_id INT UNSIGNED NOT NULL,
+  from_plan_id INT UNSIGNED NULL,
+  to_plan_id INT UNSIGNED NOT NULL,
+  -- Slugs copied in, so renaming or retiring a plan can't rewrite history.
+  from_slug VARCHAR(60) NULL,
+  to_slug VARCHAR(60) NOT NULL DEFAULT '',
+  change_type VARCHAR(40) NOT NULL,
+  billing_interval VARCHAR(20) NULL,
+  source VARCHAR(40) NOT NULL DEFAULT 'billing',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_planchange_business (business_id, created_at),
+  INDEX idx_planchange_type (change_type, created_at),
+  CONSTRAINT fk_planchange_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- One row a day per external review API: how many calls went out and how
+-- many failed. Counts only — no Place IDs, no keys, no response bodies.
+-- This is what lets the admin see Places cost exposure before a bill does.
+CREATE TABLE IF NOT EXISTS review_api_usage (
+  day DATE NOT NULL,
+  api VARCHAR(40) NOT NULL,
+  calls INT NOT NULL DEFAULT 0,
+  failures INT NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, api)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Physical NFC/QR review kits (017, 20261220g). Order requests by default:
+-- shipping/tax stay NULL until an admin confirms a real total, and card
+-- payment waits behind REVIEW_KITS_STRIPE_ENABLED. The proposed catalogue
+-- (prices unconfirmed) is seeded by the migration, keyed on slug.
+CREATE TABLE IF NOT EXISTS review_kit_products (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  slug VARCHAR(60) NOT NULL UNIQUE,
+  name VARCHAR(160) NOT NULL,
+  tagline VARCHAR(255) NOT NULL DEFAULT '',
+  description TEXT NULL,
+  -- Which of our own SVG mockups the pages draw (card/stand/sticker/plate/
+  -- bundle). Mockups are labelled as mockups; there is no stock to photograph.
+  mockup VARCHAR(20) NOT NULL DEFAULT 'card',
+  price_cents INT UNSIGNED NOT NULL,
+  -- 0 until Kalyani confirms the price against a supplier quote in admin.
+  price_confirmed TINYINT(1) NOT NULL DEFAULT 0,
+  -- Bundles only: {"nfc-card":1,"sticker":2,...}. NULL for single pieces.
+  contents_json JSON NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  sort_order INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS review_kit_orders (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  order_number VARCHAR(30) NOT NULL UNIQUE,
+  business_id INT UNSIGNED NOT NULL,
+  user_id INT UNSIGNED NULL,
+  -- SET NULL, not CASCADE: deleting a location must not delete order history.
+  -- The name snapshot keeps the record readable either way.
+  location_id INT UNSIGNED NULL,
+  location_name VARCHAR(160) NULL,
+  status ENUM('requested','confirmed','paid','programmed','shipped','delivered','cancelled')
+    NOT NULL DEFAULT 'requested',
+  payment_status ENUM('unpaid','paid','refunded') NOT NULL DEFAULT 'unpaid',
+  payment_method VARCHAR(20) NULL,
+  currency VARCHAR(3) NOT NULL DEFAULT 'USD',
+  items_subtotal_cents INT UNSIGNED NOT NULL DEFAULT 0,
+  -- NULL = not worked out yet. Never default these to 0.
+  shipping_cents INT UNSIGNED NULL,
+  tax_cents INT UNSIGNED NULL,
+  total_cents INT UNSIGNED NOT NULL DEFAULT 0,
+  total_confirmed TINYINT(1) NOT NULL DEFAULT 0,
+  -- Was a Google listing connected when they ordered? Live readiness is
+  -- re-checked on the programming sheet; this is the historical fact.
+  listing_connected TINYINT(1) NOT NULL DEFAULT 0,
+  contact_email VARCHAR(190) NOT NULL,
+  contact_phone VARCHAR(40) NULL,
+  ship_name VARCHAR(160) NOT NULL,
+  ship_company VARCHAR(160) NULL,
+  ship_address1 VARCHAR(255) NOT NULL,
+  ship_address2 VARCHAR(255) NULL,
+  ship_city VARCHAR(100) NOT NULL,
+  ship_state VARCHAR(60) NOT NULL DEFAULT '',
+  ship_postal_code VARCHAR(20) NOT NULL,
+  ship_country VARCHAR(2) NOT NULL DEFAULT 'US',
+  customer_notes TEXT NULL,
+  admin_notes TEXT NULL,
+  carrier VARCHAR(80) NULL,
+  tracking_number VARCHAR(120) NULL,
+  tracking_url VARCHAR(500) NULL,
+  stripe_checkout_session_id VARCHAR(255) NULL,
+  stripe_payment_intent_id VARCHAR(255) NULL,
+  stripe_amount_cents INT UNSIGNED NULL,
+  idempotency_key VARCHAR(80) NOT NULL,
+  confirmed_at DATETIME NULL,
+  paid_at DATETIME NULL,
+  programmed_at DATETIME NULL,
+  shipped_at DATETIME NULL,
+  delivered_at DATETIME NULL,
+  cancelled_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_kit_order_idempotency (business_id, idempotency_key),
+  INDEX idx_kit_orders_status (status, created_at),
+  INDEX idx_kit_orders_business (business_id, created_at),
+  CONSTRAINT fk_kit_order_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,
+  CONSTRAINT fk_kit_order_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_kit_order_location FOREIGN KEY (location_id) REFERENCES locations(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS review_kit_order_items (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  order_id INT UNSIGNED NOT NULL,
+  product_id INT UNSIGNED NULL,
+  -- Snapshots: the order keeps saying what was agreed, whatever admin
+  -- edits later. contents_json is the bundle as it was when ordered.
+  product_slug VARCHAR(60) NOT NULL,
+  product_name VARCHAR(160) NOT NULL,
+  mockup VARCHAR(20) NOT NULL DEFAULT 'card',
+  contents_json JSON NULL,
+  unit_price_cents INT UNSIGNED NOT NULL,
+  quantity INT UNSIGNED NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_kit_items_order (order_id),
+  CONSTRAINT fk_kit_item_order FOREIGN KEY (order_id) REFERENCES review_kit_orders(id) ON DELETE CASCADE,
+  CONSTRAINT fk_kit_item_product FOREIGN KEY (product_id) REFERENCES review_kit_products(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Every status change, who made it, and what was said. internal_note never
+-- reaches the customer; customer_note is the line that went in their email.
+CREATE TABLE IF NOT EXISTS review_kit_order_events (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  order_id INT UNSIGNED NOT NULL,
+  from_status VARCHAR(20) NULL,
+  to_status VARCHAR(20) NOT NULL,
+  actor_type ENUM('admin','customer','system','stripe') NOT NULL DEFAULT 'system',
+  actor_user_id INT UNSIGNED NULL,
+  internal_note TEXT NULL,
+  customer_note TEXT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_kit_events_order (order_id, created_at),
+  CONSTRAINT fk_kit_event_order FOREIGN KEY (order_id) REFERENCES review_kit_orders(id) ON DELETE CASCADE,
+  CONSTRAINT fk_kit_event_user FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Duplicate Stripe subscription safety net (018).
+CREATE TABLE IF NOT EXISTS stripe_duplicate_subscriptions (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  business_id INT UNSIGNED NOT NULL,
+  existing_stripe_subscription_id VARCHAR(120) NULL,
+  duplicate_stripe_subscription_id VARCHAR(120) NOT NULL,
+  source VARCHAR(60) NULL,
+  status VARCHAR(30) NOT NULL DEFAULT 'needs_review',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_duplicate_sub (duplicate_stripe_subscription_id),
+  INDEX idx_dup_business (business_id),
+  CONSTRAINT fk_dup_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+CREATE TABLE IF NOT EXISTS staff_invitations (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  business_id INT UNSIGNED NOT NULL,
+  email VARCHAR(190) NOT NULL,
+  name VARCHAR(120) NOT NULL,
+  role ENUM('manager','staff') NOT NULL DEFAULT 'staff',
+  location_ids VARCHAR(255) NULL,
+  token_hash CHAR(64) NOT NULL UNIQUE,
+  expires_at DATETIME NOT NULL,
+  accepted_at DATETIME NULL,
+  cancelled_at DATETIME NULL,
+  invited_by INT UNSIGNED NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_staff_invites_business (business_id, accepted_at, cancelled_at),
+  CONSTRAINT fk_staff_invites_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,
+  CONSTRAINT fk_staff_invites_inviter FOREIGN KEY (invited_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Website Site Audit (20261227a, migration 021): subscribed members only.
+CREATE TABLE IF NOT EXISTS site_audit_sites (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  business_id INT UNSIGNED NOT NULL,
+  url VARCHAR(500) NOT NULL,
+  host VARCHAR(255) NOT NULL,
+  created_by INT UNSIGNED NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_site_audit_site (business_id, url),
+  INDEX idx_site_audit_sites_business (business_id),
+  CONSTRAINT fk_site_audit_sites_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,
+  CONSTRAINT fk_site_audit_sites_user FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS site_audit_runs (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  site_id INT UNSIGNED NOT NULL,
+  business_id INT UNSIGNED NOT NULL,
+  status ENUM('queued','running','completed','failed') NOT NULL DEFAULT 'queued',
+  score TINYINT UNSIGNED NULL,
+  pages_crawled INT UNSIGNED NULL,
+  error_message VARCHAR(500) NULL,
+  started_at DATETIME NULL,
+  finished_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_site_audit_runs_business (business_id, created_at),
+  INDEX idx_site_audit_runs_site (site_id, id),
+  CONSTRAINT fk_site_audit_runs_site FOREIGN KEY (site_id) REFERENCES site_audit_sites(id) ON DELETE CASCADE,
+  CONSTRAINT fk_site_audit_runs_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS site_audit_pages (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  run_id INT UNSIGNED NOT NULL,
+  url VARCHAR(500) NOT NULL,
+  status_code SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  title VARCHAR(500) NULL,
+  meta_description VARCHAR(500) NULL,
+  h1_count TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  depth TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_site_audit_pages_run (run_id),
+  CONSTRAINT fk_site_audit_pages_run FOREIGN KEY (run_id) REFERENCES site_audit_runs(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS site_audit_issues (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  run_id INT UNSIGNED NOT NULL,
+  severity ENUM('critical','warning','notice') NOT NULL,
+  issue_key VARCHAR(60) NOT NULL,
+  title VARCHAR(200) NOT NULL,
+  detail VARCHAR(500) NOT NULL,
+  affected_url VARCHAR(500) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_site_audit_issues_run (run_id, severity),
+  CONSTRAINT fk_site_audit_issues_run FOREIGN KEY (run_id) REFERENCES site_audit_runs(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

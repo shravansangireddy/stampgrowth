@@ -32,9 +32,9 @@ class QrService
      * is installed, otherwise the built-in QrEncoderService + GD — no
      * outbound fetch, works on shared hosting). Optional centre logo.
      */
-    public static function pngBytes(string $data, int $size = 720, string $fg = '#111827', string $bg = '#ffffff', ?string $logoPath = null): ?string
+    public static function pngBytes(string $data, int $size = 720, string $fg = '#111827', string $bg = '#ffffff', ?string $logoPath = null, string $moduleStyle = 'classic'): ?string
     {
-        if (class_exists('Endroid\\QrCode\\QrCode') && class_exists('Endroid\\QrCode\\Writer\\PngWriter')) {
+        if ($moduleStyle === 'classic' && strtolower($fg) === '#111827' && strtolower($bg) === '#ffffff' && class_exists('Endroid\\QrCode\\QrCode') && class_exists('Endroid\\QrCode\\Writer\\PngWriter')) {
             try {
                 $qr = new \Endroid\QrCode\QrCode($data);
                 if (method_exists($qr, 'setSize')) $qr->setSize($size);
@@ -60,21 +60,21 @@ class QrService
                 return $png ?: null;
             } catch (\Throwable $e) { /* fall through to built-in encoder */ }
         }
-        return QrEncoderService::png($data, $size, $fg, $bg, $logoPath);
+        return QrEncoderService::png($data, $size, $fg, $bg, $logoPath, $moduleStyle);
     }
 
     /** Data URI (for use inside an existing <img src="...">) using locally generated PNG. */
-    public static function dataUriStyled(string $data, int $size, string $fg, string $bg, ?string $logoPath): string
+    public static function dataUriStyled(string $data, int $size, string $fg, string $bg, ?string $logoPath, string $moduleStyle = 'classic'): string
     {
-        $png = self::pngBytes($data, max(360, $size * 2), $fg, $bg, $logoPath);
+        $png = self::pngBytes($data, max(360, $size * 2), $fg, $bg, $logoPath, $moduleStyle);
         if ($png === null) return 'https://api.qrserver.com/v1/create-qr-code/?size=' . $size . 'x' . $size . '&data=' . urlencode($data);
         return 'data:image/png;base64,' . base64_encode($png);
     }
 
     /** Data-URI <img> using locally generated PNG (colours + centre logo). */
-    public static function imgStyled(string $data, int $size, string $fg, string $bg, ?string $logoPath, string $alt = 'QR code'): string
+    public static function imgStyled(string $data, int $size, string $fg, string $bg, ?string $logoPath, string $alt = 'QR code', string $moduleStyle = 'classic'): string
     {
-        return '<img src="' . self::dataUriStyled($data, $size, $fg, $bg, $logoPath) . '" width="' . $size
+        return '<img src="' . self::dataUriStyled($data, $size, $fg, $bg, $logoPath, $moduleStyle) . '" width="' . $size
             . '" height="' . $size . '" alt="' . e($alt) . '" class="qr-img">';
     }
 

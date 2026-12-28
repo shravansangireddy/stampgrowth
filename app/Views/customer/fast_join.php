@@ -23,11 +23,11 @@
         'appleHref' => '/wallet/pass/apple/' . (int)$card['id'],
         'googleHref' => '/wallet/pass/google/' . (int)$card['id'],
         'browserHref' => '/wallet',
-        'walletNote' => 'You already have a card — add it to your phone wallet, or keep using the browser wallet.',
+        'walletNote' => 'You already have a card — open it in your browser wallet. Native Apple/Google Wallet passes are in setup.',
     ] : [
         'appleHref' => '#join-form',
         'googleHref' => '#join-form',
-        'walletNote' => 'Verify your mobile number below and we will create your card, ready to add to Apple or Google Wallet.',
+        'walletNote' => 'Email sign-in is live today; SMS phone login is still in setup. Join below and your card lives in your browser wallet.',
     ]); ?>
   </div>
   <?php endif; ?>
@@ -35,7 +35,7 @@
   <div class="card border-0 shadow" id="join-form"><div class="card-body p-4">
     <?php if ($step === 'phone'): ?>
     <h2 class="h5 fw-bold">Verify your mobile to get your card</h2>
-    <p class="text-muted small">Enter your mobile number — we text you a 6-digit code. No app, no password, no account to create.</p>
+    <p class="text-muted small">Enter your mobile number — we text you a 6-digit code where SMS is connected. Email sign-in is live today if a text does not arrive. No app to download.</p>
     <form method="post" action="/join/<?= e($business['slug']) ?>/send">
       <?= csrf_field() ?>
       <input type="hidden" name="ref" value="<?= e($_SESSION['customer_ref_code'] ?? '') ?>">

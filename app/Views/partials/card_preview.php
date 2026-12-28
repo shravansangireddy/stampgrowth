@@ -20,9 +20,9 @@ $isPoints = ($program['type'] ?? 'stamp') === 'points';
   <?php endif; ?>
   <div class="d-flex justify-content-between align-items-start">
     <div>
-      <div class="small ls-card-business" style="opacity:.75;letter-spacing:.06em"><?= e(strtoupper($business['name'])) ?></div>
+      <div class="small ls-card-business" style="letter-spacing:.06em"><?= e(strtoupper($business['name'])) ?></div>
       <div class="fs-5 fw-bold ls-card-program"><?= e($program['name'] ?? 'Loyalty card') ?></div>
-      <?php if (!empty($memberName)): ?><div class="small ls-card-member" style="opacity:.85"><?= e($memberName) ?></div><?php endif; ?>
+      <?php if (!empty($memberName)): ?><div class="small ls-card-member"><?= e($memberName) ?></div><?php endif; ?>
     </div>
     <?php if (!empty($design['logo'])): ?>
     <img class="ls-card-logo" src="<?= e($design['logo']) ?>" alt="" style="height:44px;max-width:96px;object-fit:contain;border-radius:8px;background:rgba(255,255,255,.9);padding:3px">
@@ -32,11 +32,11 @@ $isPoints = ($program['type'] ?? 'stamp') === 'points';
   <div class="fs-3 fw-bold mt-3"><span class="ls-card-points"><?= $filled ?></span> pts</div>
   <div class="small"><?= (int)($program['points_required'] ?? 100) ?> pts = <strong class="ls-card-reward"><?= e($program['reward_description'] ?? 'Free item') ?></strong></div>
   <?php else: ?>
-  <div class="stamp-grid ls-card-stamps mt-3">
+  <div class="stamp-grid ls-card-stamps mt-3" role="progressbar" aria-label="Loyalty stamps" aria-valuemin="0" aria-valuemax="<?= $required ?>" aria-valuenow="<?= min($filled, $required) ?>" aria-valuetext="<?= $filled ?> of <?= $required ?> stamps">
     <?php for ($i = 0; $i < $required; $i++): $isFilled = $i < $filled; ?>
     <span class="stamp-dot <?= $isFilled ? 'filled' : '' ?>"
           style="<?= $isFilled
-              ? 'background:' . e($design['stamp']) . ';border:2px solid ' . e($design['stamp']) . ';color:' . e($design['text'])
+              ? 'background:' . e($design['stamp']) . ';border:2px solid ' . e($design['stamp']) . ';color:' . e($design['stamp_text'] ?? $design['text'])
               : 'border:2px dashed ' . e($design['text']) . '99;color:transparent' ?>">
       <?= CardDesignService::iconSvg($design['stamp_icon'], 20) ?>
     </span>
@@ -48,7 +48,7 @@ $isPoints = ($program['type'] ?? 'stamp') === 'points';
     <strong class="ls-card-reward"><?= e($program['reward_description'] ?? 'Free item') ?></strong>
   </div>
   <?php endif; ?>
-  <div class="small mt-2 ls-card-platform" style="opacity:.7">
+  <div class="small mt-2 ls-card-platform">
     <?= $platform === 'apple' ? 'Apple Wallet pass' : ($platform === 'google' ? 'Google Wallet pass' : 'Browser wallet card') ?>
   </div>
 </div>

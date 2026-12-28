@@ -5,11 +5,11 @@
   <h2 class="h5">New announcement</h2>
   <form method="post" action="/admin/announcements">
     <?= csrf_field() ?>
-    <div class="mb-2"><label class="form-label small">Title</label><input name="title" class="form-control" required></div>
-    <div class="mb-2"><label class="form-label small">Message</label><textarea name="body" rows="3" class="form-control" required></textarea></div>
+    <div class="mb-2"><label class="form-label small">Title</label><input name="title" class="form-control" required aria-label="Title"></div>
+    <div class="mb-2"><label class="form-label small">Message</label><textarea name="body" rows="3" class="form-control" required aria-label="Message"></textarea></div>
     <div class="row">
-      <div class="col-6 mb-2"><label class="form-label small">Starts</label><input name="starts_at" type="datetime-local" class="form-control"></div>
-      <div class="col-6 mb-2"><label class="form-label small">Ends</label><input name="ends_at" type="datetime-local" class="form-control"></div>
+      <div class="col-6 mb-2"><label class="form-label small">Starts</label><input name="starts_at" type="datetime-local" class="form-control" aria-label="Starts"></div>
+      <div class="col-6 mb-2"><label class="form-label small">Ends</label><input name="ends_at" type="datetime-local" class="form-control" aria-label="Ends"></div>
     </div>
     <div class="form-check mb-3"><input type="checkbox" name="is_active" value="1" class="form-check-input" id="ann-active" checked><label class="form-check-label" for="ann-active">Active</label></div>
     <button class="btn btn-primary w-100">Publish</button>

@@ -20,7 +20,7 @@ class StaffController
         Middleware::requireRole(['staff', 'owner']);
         $biz = Auth::business();
         if (!$biz) { flash('warning', 'No business assigned to your account.'); redirect('/login'); }
-        if ($biz['status'] === 'suspended') { http_response_code(403); echo 'Business suspended.'; exit; }
+        if ($biz['status'] === 'suspended') { Middleware::forbidden('This business account is suspended', 'Please contact support and we will help you sort it out.', [['/contact', 'Contact support'], ['/', 'Go home']]); }
         $user = Auth::user();
         // Owners/managers see all locations; staff only their assigned ones.
         if (in_array($biz['membership_role'], ['owner', 'manager'], true)) {
@@ -116,6 +116,48 @@ class StaffController
         ], 'layouts/staff');
     }
 
+    /**
+     * Scan cards: recent active cards + search in one counter-friendly
+     * list, big Scan action, copyable phone link (20261224i). Contact
+     * details are masked in the list; Load opens the full card in search.
+     */
+    public function scanCards(): void
+    {
+        [$biz, $user, $locations] = $this->context();
+        $q = trim((string)input('q'));
+        $where = "ca.business_id=? AND ca.status='active'";
+        $params = [(int)$biz['id']];
+        if ($q !== '') {
+            $where .= ' AND (c.name LIKE ? OR c.phone LIKE ? OR c.email LIKE ?)';
+            $like = '%' . $q . '%';
+            array_push($params, $like, $like, $like);
+        }
+        $cards = DB::all(
+            "SELECT ca.*, c.name AS customer_name, c.phone, c.email,
+                    p.name AS program_name, p.stamps_required, p.reward_description,
+                    bc.last_visit_at
+               FROM cards ca
+               JOIN customers c ON c.id=ca.customer_id
+               JOIN loyalty_programs p ON p.id=ca.program_id
+               LEFT JOIN business_customers bc ON bc.business_id=ca.business_id AND bc.customer_id=ca.customer_id
+              WHERE $where
+              ORDER BY COALESCE(bc.last_visit_at, ca.updated_at) DESC LIMIT 50",
+            $params
+        );
+        foreach ($cards as &$card) {
+            $card['masked_phone'] = LoyaltyService::maskPhone($card['phone'] ?? null);
+            $card['masked_email'] = LoyaltyService::maskEmail($card['email'] ?? null);
+            unset($card['phone'], $card['email']);
+        }
+        View::render('staff/scan_cards', [
+            'title' => 'Scan cards — ' . $biz['name'],
+            'business' => $biz, 'user' => $user, 'locations' => $locations,
+            'cards' => $cards, 'q' => $q,
+            'phoneLink' => app_url('staff/cards'),
+            'readOnly' => PlanService::isReadOnly((int)$biz['id']),
+        ], 'layouts/staff');
+    }
+
     /** Add stamp(s): by customer id (search), signed customer QR token, or points amount. */
     public function addStamp(): void
     {
@@ -170,6 +212,8 @@ class StaffController
         }
         $businessId = (int)$payload['business_id'];
         $locationId = (int)$payload['location_id'];
+        $tokenBiz = DB::one('SELECT * FROM businesses WHERE id=?', [$businessId]);
+        if ($tokenBiz) \App\Services\PlanAccessService::guardPublicLoyalty($tokenBiz, 403);
         // Find a staff member of this business/location whose PIN matches.
         $staff = DB::all(
             "SELECT u.* FROM users u JOIN business_users bu ON bu.user_id=u.id AND bu.business_id=? AND bu.is_active=1

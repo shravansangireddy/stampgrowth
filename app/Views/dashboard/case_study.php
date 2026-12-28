@@ -1,4 +1,4 @@
-<h1 class="h3 fw-bold">📖 Your results story</h1>
+<h1 class="h3 fw-bold"><span aria-hidden="true">📖</span> Your results story</h1>
 <p class="text-muted">Auto-built from your real loyalty data. Edit it, approve it, and it can appear as a testimonial on our site.</p>
 <div class="row g-3 mb-3">
   <?php foreach ([
@@ -22,9 +22,9 @@
   <form method="post" action="/dashboard/case-study">
     <?= csrf_field() ?>
     <div class="mb-2"><label class="form-label small">Headline</label>
-      <input name="title" class="form-control" value="<?= e($caseStudy['title'] ?? ('How ' . $business['name'] . ' grew repeat visits')) ?>"></div>
+      <input name="title" class="form-control" value="<?= e($caseStudy['title'] ?? ('How ' . $business['name'] . ' grew repeat visits')) ?>" aria-label="Headline"></div>
     <div class="mb-3"><label class="form-label small">Your story</label>
-      <textarea name="summary" class="form-control" rows="5"><?= e($summary) ?></textarea></div>
+      <textarea name="summary" class="form-control" rows="5" aria-label="Your story"><?= e($summary) ?></textarea></div>
     <div class="d-flex gap-2 flex-wrap">
       <button class="btn btn-outline-primary" name="approve" value="">Save draft</button>
       <button class="btn btn-primary" name="approve" value="1">Approve &amp; submit as testimonial</button>

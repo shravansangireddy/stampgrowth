@@ -11,7 +11,7 @@ $swatches = ['#ffffff','#fef3c7','#f59e0b','#db2777','#7c3aed','#2563eb','#0f766
     <a class="btn btn-outline-primary btn-sm" href="/dashboard/qr">QR code &amp; stand</a>
   </div>
 </div>
-<p class="text-muted">Design the card customers see in Apple Wallet, Google Wallet, the browser wallet, your join page and your printed poster. Changes preview instantly — press <strong>Apply Changes</strong> to save.</p>
+<p class="text-muted">Design the card customers see on their phone (mobile web card today; native Apple/Google Wallet passes are still in setup), your join page and your printed poster. Pick a ready template or customize — changes preview instantly, press <strong>Apply Changes</strong> to save.</p>
 
 <div class="row g-4">
   <div class="col-lg-7">
@@ -37,7 +37,7 @@ $swatches = ['#ffffff','#fef3c7','#f59e0b','#db2777','#7c3aed','#2563eb','#0f766
       </div></div>
 
       <div class="card mb-3"><div class="card-body">
-        <h2 class="h5">2. Customise colours, icons &amp; images</h2>
+        <h2 class="h5">2. Customize colors, icons &amp; images</h2>
         <?php
         $colorFields = [
             'card_bg_color' => ['Background', $design['bg']],
@@ -91,13 +91,13 @@ $swatches = ['#ffffff','#fef3c7','#f59e0b','#db2777','#7c3aed','#2563eb','#0f766
           <div class="col-md-6">
             <label class="form-label">Logo</label>
             <?php if (!empty($business['logo_path'])): ?><div class="mb-1"><img src="<?= e($business['logo_path']) ?>" alt="" style="height:40px"></div><?php endif; ?>
-            <input type="file" name="logo" id="logo-input" class="form-control" accept="image/png,image/jpeg,image/webp,image/gif">
+            <input type="file" name="logo" id="logo-input" class="form-control" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="Logo">
             <div class="form-text">PNG/JPG/WEBP/GIF, max 2 MB. Also used in the centre of your QR code.</div>
           </div>
           <div class="col-md-6">
             <label class="form-label">Header image</label>
             <?php if (!empty($design['header_image'])): ?><div class="mb-1"><img src="<?= e($design['header_image']) ?>" alt="" style="height:40px"></div><?php endif; ?>
-            <input type="file" name="header_image" id="header-input" class="form-control" accept="image/png,image/jpeg,image/webp,image/gif">
+            <input type="file" name="header_image" id="header-input" class="form-control" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="Header image">
             <div class="form-check mt-1">
               <input class="form-check-input" type="checkbox" name="remove_header" value="1" id="remove-header">
               <label class="form-check-label" for="remove-header">Remove header image</label>
@@ -114,12 +114,12 @@ $swatches = ['#ffffff','#fef3c7','#f59e0b','#db2777','#7c3aed','#2563eb','#0f766
           <button type="button" class="btn btn-outline-primary btn-sm stamps-preset" data-value="<?= $preset ?>"><?= $preset ?> stamps</button>
           <?php endforeach; ?>
           <input type="number" name="stamps_required" id="stamps-required" class="form-control" style="max-width:110px"
-                 min="2" max="50" step="1" required value="<?= (int)($program['stamps_required'] ?? 10) ?>">
+                 min="2" max="50" step="1" required value="<?= (int)($program['stamps_required'] ?? 10) ?>" aria-label="Stamps required for a reward">
           <span class="text-muted small">Any number from 2 to 50. Existing customers keep their progress; the reward triggers when the new count is reached.</span>
         </div>
         <label class="form-label">Reward</label>
         <input type="text" name="reward_description" id="reward-description" class="form-control" maxlength="190"
-               value="<?= e($program['reward_description'] ?? 'Free item') ?>">
+               value="<?= e($program['reward_description'] ?? 'Free item') ?>" aria-label="Reward">
         <div class="form-check form-switch mt-3">
           <input class="form-check-input" type="checkbox" name="milestone_push_enabled" value="1" id="milestone-push"
                  <?= !isset($program['milestone_push_enabled']) || $program['milestone_push_enabled'] ? 'checked' : '' ?>>
@@ -131,12 +131,22 @@ $swatches = ['#ffffff','#fef3c7','#f59e0b','#db2777','#7c3aed','#2563eb','#0f766
         </div>
       </div></div>
 
+      <div class="card mb-3"><div class="card-body">
+        <h2 class="h5">4. Google reviews</h2>
+        <div class="form-check form-switch">
+          <input class="form-check-input" type="checkbox" name="review_enabled" value="1" id="designer-review-enabled"
+                 <?= !empty($reviewEnabled) ? 'checked' : '' ?>>
+          <label class="form-check-label" for="designer-review-enabled">Ask customers for Google reviews</label>
+        </div>
+        <p class="form-text mb-0">Every customer gets the same ask — a Google review and private feedback side by side, at most once every 90 days. Same switch as <a href="/dashboard/feedback">Reviews &amp; feedback</a> settings; link and timing live there.</p>
+      </div></div>
+
       <button class="btn btn-primary btn-lg" type="submit">Apply Changes</button>
     </form>
 
     <form method="post" action="/dashboard/designer/reset" class="mt-3 d-flex gap-2 align-items-center">
       <?= Csrf::field() ?>
-      <select name="card_template" id="reset-template" class="form-select" style="max-width:220px">
+      <select name="card_template" id="reset-template" class="form-select" style="max-width:220px" aria-label="Card template">
         <?php foreach ($templates as $slug => $t): ?>
         <option value="<?= e($slug) ?>" <?= $design['template'] === $slug ? 'selected' : '' ?>><?= e($t['label']) ?> template</option>
         <?php endforeach; ?>
@@ -149,8 +159,8 @@ $swatches = ['#ffffff','#fef3c7','#f59e0b','#db2777','#7c3aed','#2563eb','#0f766
     <div class="card sticky-top" style="top:16px"><div class="card-body">
       <h2 class="h5">Live preview</h2>
       <div class="btn-group mb-3" role="group" aria-label="Wallet preview">
-        <button type="button" class="btn btn-dark platform-toggle" data-platform="apple">Apple Wallet</button>
-        <button type="button" class="btn btn-outline-dark platform-toggle" data-platform="google">Google Wallet</button>
+        <button type="button" class="btn btn-dark platform-toggle" data-platform="apple" aria-pressed="true">Apple Wallet preview</button>
+        <button type="button" class="btn btn-outline-dark platform-toggle" data-platform="google" aria-pressed="false">Google Wallet preview</button>
       </div>
       <div id="preview-apple">
         <?php View::partial('partials/card_preview', ['business' => $business, 'program' => $program, 'design' => $design, 'filled' => 3, 'platform' => 'apple', 'previewId' => 'preview-card-apple']); ?>
@@ -159,12 +169,12 @@ $swatches = ['#ffffff','#fef3c7','#f59e0b','#db2777','#7c3aed','#2563eb','#0f766
         <?php View::partial('partials/card_preview', ['business' => $business, 'program' => $program, 'design' => $design, 'filled' => 3, 'platform' => 'google', 'previewId' => 'preview-card-google']); ?>
       </div>
       <div class="d-flex align-items-center justify-content-center gap-2 mt-3">
-        <span class="small text-muted">Stamps collected</span>
+        <span class="small text-muted">Stamps on preview</span>
         <button type="button" class="btn btn-outline-secondary btn-sm" id="filled-minus">−</button>
         <strong id="filled-count">3</strong>
         <button type="button" class="btn btn-outline-secondary btn-sm" id="filled-plus">+</button>
       </div>
-      <p class="text-muted small mt-3 mb-0">This design is used on the customer wallet card, your join page, poster/table tent, and the colours/logo in Apple &amp; Google Wallet passes.</p>
+      <p class="text-muted small mt-3 mb-0">This design is used on the customer mobile web card, your join page and poster/table tent. Apple/Google Wallet pass previews show how it will look once native passes finish setup.</p>
     </div></div>
   </div>
 </div>
@@ -266,6 +276,7 @@ $swatches = ['#ffffff','#fef3c7','#f59e0b','#db2777','#7c3aed','#2563eb','#0f766
       document.querySelectorAll('.platform-toggle').forEach(function (b) {
         b.classList.toggle('btn-dark', b === btn);
         b.classList.toggle('btn-outline-dark', b !== btn);
+        b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
       });
     });
   });

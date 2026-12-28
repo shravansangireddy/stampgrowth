@@ -197,7 +197,7 @@ paths:
                     items: { $ref: '#/components/schemas/Webhook' }
     post:
       summary: Create a webhook
-      description: Events stamp.created and reward.redeemed are POSTed as JSON with an X-LoyaltyStamp-Signature HMAC header. Failures retry with exponential backoff.
+      description: Events stamp.created, reward.redeemed, review.requested, review.clicked (opened the Google review page, not proof of a review) and feedback.submitted (rating only) are POSTed as JSON with an X-LoyaltyStamp-Signature HMAC header. Failures retry with exponential backoff.
       requestBody:
         required: true
         content:
@@ -209,7 +209,7 @@ paths:
                 url: { type: string, format: uri, example: https://pos.example.com/hooks/loyalty }
                 events:
                   type: array
-                  items: { type: string, enum: [stamp.created, reward.redeemed] }
+                  items: { type: string, enum: [stamp.created, reward.redeemed, review.requested, review.clicked, feedback.submitted] }
       responses:
         '201':
           description: Webhook created (secret shown once)
@@ -240,6 +240,55 @@ paths:
                     properties:
                       deleted: { type: boolean, example: true }
         '404': { $ref: '#/components/responses/NotFound' }
+  /review-requests:
+    post:
+      summary: Ask one known customer for a Google review (staff scope)
+      description: |
+        Build 20261220b. The same engine as the wallet prompts, so the
+        per-customer 90-day cooldown, owner switch and "a Google listing
+        must resolve" rule all apply. 201 when the ask was created, 200 with
+        status "suppressed" and a reason when it wasn't, 200 with the
+        original request when an Idempotency-Key is replayed. Every customer
+        gets the same choice — Google review and private feedback side by
+        side — and nothing is ever offered in exchange for a review.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema: { type: string, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                customer_id: { type: integer, description: One of customer_id, email or phone }
+                email: { type: string, format: email }
+                phone: { type: string }
+                location_id: { type: integer, description: Optional; picks that location's Google listing }
+                idempotency_key: { type: string, maxLength: 128 }
+      responses:
+        '201': { description: Ask created }
+        '200': { description: Suppressed (with reason) or idempotent replay of the original ask }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { description: Validation error or ambiguous customer }
+  /review-stats:
+    get:
+      summary: Review asks, clicks, private feedback and listing snapshots
+      description: |
+        Build 20261220b, aggregates only. Clicks mean someone opened the
+        Google review page; Google does not report who finished a review,
+        so no field claims completed reviews. listing_snapshots holds each
+        listing's public rating and review count as last recorded manually
+        or fetched from the official Places API (New).
+      parameters:
+        - name: days
+          in: query
+          schema: { type: integer, default: 30, minimum: 1, maximum: 365 }
+      responses:
+        '200': { description: Review analytics for the window }
+        '422': { description: days out of range }
 components:
   securitySchemes:
     bearerAuth:

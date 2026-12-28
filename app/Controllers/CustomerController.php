@@ -16,6 +16,8 @@ use App\Services\WalletPassService;
 use App\Services\GeofenceService;
 use App\Services\ReferralService;
 use App\Services\TierService;
+use App\Services\ReviewService;
+use App\Services\PlanAccessService;
 
 /** Customer experience: public business page + mobile-first PWA wallet. */
 class CustomerController
@@ -25,6 +27,9 @@ class CustomerController
     {
         $biz = DB::one("SELECT * FROM businesses WHERE slug=? AND status='active'", [$params['slug']]);
         if (!$biz) { http_response_code(404); View::render('errors/404', ['title' => 'Business not found']); return; }
+        // A reviews-only shop's public page is its review page. Sending
+        // people there beats showing them a card they cannot join.
+        if (!PlanService::hasLoyalty((int)$biz['id'])) redirect('/review/' . $biz['slug']);
         if (!empty($_GET['ref'])) $_SESSION['customer_ref_code'] = strtoupper((string)$_GET['ref']);
         $program = LoyaltyService::program((int)$biz['id']);
         $locations = DB::all('SELECT * FROM locations WHERE business_id=? AND is_active=1', [(int)$biz['id']]);
@@ -44,6 +49,7 @@ class CustomerController
             'joined' => $joined, 'card' => $card, 'customer' => $customer,
             'design' => \App\Services\CardDesignService::design($biz),
             'mapsFeature' => PlanService::hasFeature((int)$biz['id'], 'google_maps'),
+            'viewerRunsShop' => PlanAccessService::viewerRunsShop($biz),
         ]);
     }
 
@@ -52,7 +58,8 @@ class CustomerController
     {
         Csrf::guard();
         $biz = DB::one("SELECT * FROM businesses WHERE slug=? AND status='active'", [$params['slug']]);
-        if (!$biz) { http_response_code(404); echo 'Business not found.'; return; }
+        if (!$biz) { Middleware::notFound('Business not found.'); return; }
+        PlanAccessService::guardPublicLoyalty($biz, 403);
         $customer = Auth::customer();
         if (!$customer) {
             $name = trim((string)input('name'));
@@ -81,6 +88,10 @@ class CustomerController
             ReferralService::attributeCustomerJoin((int)$biz['id'], (int)$customer['id'], $_SESSION['customer_ref_code']);
             unset($_SESSION['customer_ref_code']);
         }
+        // "Joined after visiting the review page", when this session did.
+        // The service checks the membership really began after the visit,
+        // so an existing regular isn't counted as a new join.
+        ReviewService::attributeJoin((int)$biz['id'], (int)$customer['id']);
         flash('success', 'You joined ' . $biz['name'] . '! Show your QR code at the counter to collect stamps.');
         redirect('/wallet');
     }
@@ -106,10 +117,23 @@ class CustomerController
              ORDER BY b.name",
             [(int)$customer['id']]
         );
-        $memberships = DB::all(
+        $allMemberships = DB::all(
             'SELECT b.* FROM business_customers bc JOIN businesses b ON b.id=bc.business_id WHERE bc.customer_id=? ORDER BY b.name',
             [(int)$customer['id']]
         );
+        // Shops that moved to REVIEWS keep this customer's card and stamps,
+        // paused (20261220e). Showing a card that cannot be stamped or
+        // redeemed would be worse than saying so, so those shops leave the
+        // card list and appear by name in a notice with their review page.
+        // Their own data export still contains everything.
+        $memberships = [];
+        $pausedShops = [];
+        foreach ($allMemberships as $shop) {
+            if (PlanService::hasLoyalty((int)$shop['id'])) $memberships[] = $shop;
+            else $pausedShops[] = $shop;
+        }
+        $liveIds = array_map(fn($b) => (int)$b['id'], $memberships);
+        $cards = array_values(array_filter($cards, fn($card) => in_array((int)$card['business_id'], $liveIds, true)));
         // Ensure a card exists for every membership's primary program.
         $cardBusinessIds = array_map(fn($c) => (int)$c['business_id'], $cards);
         foreach ($memberships as $biz) {
@@ -129,19 +153,31 @@ class CustomerController
                 [(int)$customer['id']]
             );
         }
-        $rewards = DB::all(
+        $rewards = array_values(array_filter(DB::all(
             "SELECT r.*, b.name AS business_name FROM rewards r JOIN businesses b ON b.id=r.business_id
              WHERE r.customer_id=? AND r.status='available' ORDER BY r.expires_at",
             [(int)$customer['id']]
-        );
-        $history = DB::all(
+        ), fn($r) => in_array((int)$r['business_id'], $liveIds, true)));
+        $history = array_values(array_filter(DB::all(
             'SELECT s.*, b.name AS business_name FROM stamps s JOIN businesses b ON b.id=s.business_id
              WHERE s.customer_id=? AND s.is_undone=0 ORDER BY s.id DESC LIMIT 30',
             [(int)$customer['id']]
-        );
+        ), fn($s) => in_array((int)$s['business_id'], $liveIds, true)));
         $notifications = DB::all('SELECT * FROM notifications WHERE customer_id=? ORDER BY id DESC LIMIT 10', [(int)$customer['id']]);
         $customer['referral_code'] = ReferralService::ensureCustomerCode($customer);
+        $membershipById = [];
+        foreach ($memberships as $biz) $membershipById[(int)$biz['id']] = $biz;
         foreach ($cards as &$card) {
+            // The quiet, permanent review link on each card. It's separate
+            // from the dismissible ask above and only appears when the shop
+            // really has a Google listing, so it never leads to a dead end.
+            $card['review_url'] = null;
+            try {
+                $bizRow = $membershipById[(int)$card['business_id']] ?? null;
+                if ($bizRow && ReviewService::hasListing($bizRow)) {
+                    $card['review_url'] = '/review/' . $card['business_slug'] . '?src=wallet';
+                }
+            } catch (\Throwable $e) { $card['review_url'] = null; }
             $card['tier_progress'] = TierService::refresh((int)$card['business_id'], (int)$customer['id']);
             $card['share_url'] = app_url('b/' . $card['business_slug'] . '?ref=' . $customer['referral_code']);
             $card['referrals_rewarded'] = 0;
@@ -153,15 +189,36 @@ class CustomerController
             } catch (\Throwable $e) {}
         }
         unset($card);
+        // Pending Google review asks (same ask for everyone, dismissible).
+        $reviewPrompts = [];
+        try {
+            $reviewPrompts = ReviewService::pendingForCustomer((int)$customer['id']);
+            if ($reviewPrompts) {
+                ReviewService::markShown(array_map(fn($r) => (int)$r['id'], $reviewPrompts));
+            }
+        } catch (\Throwable $e) { $reviewPrompts = []; /* pre-migration */ }
         // Signed QR the staff can scan (60-second expiry, auto-refreshes in JS).
         $qrToken = QrService::signedToken(['type' => 'customer', 'customer_id' => (int)$customer['id']], 60);
         View::render('customer/wallet', [
             'title' => 'My loyalty cards',
             'customer' => $customer, 'cards' => $cards, 'rewards' => $rewards,
             'history' => $history, 'notifications' => $notifications,
-            'qrToken' => $qrToken,
+            'qrToken' => $qrToken, 'reviewPrompts' => $reviewPrompts, 'pausedShops' => $pausedShops,
             'vapidPublicKey' => Env::get('VAPID_PUBLIC_KEY', ''),
         ], 'layouts/wallet');
+    }
+
+    /** Dismiss a wallet review ask; the cooldown keeps us from nagging. */
+    public function reviewDismiss(): void
+    {
+        Csrf::guard();
+        $customer = Auth::customer();
+        if (!$customer) redirect('/customer/login');
+        $dismissed = false;
+        try { $dismissed = ReviewService::dismiss(trim((string)input('token')), (int)$customer['id']); }
+        catch (\Throwable $e) { $dismissed = false; }
+        if ($dismissed) flash('info', 'No problem — thanks for visiting. We will not ask again for a while.');
+        redirect('/wallet');
     }
 
     /** Fresh signed QR token for the wallet (AJAX refresh every 50s). */
@@ -182,6 +239,7 @@ class CustomerController
             redirect(Auth::customer() ? '/wallet' : '/customer/login');
         }
         $biz = DB::one('SELECT * FROM businesses WHERE id=?', [(int)$payload['business_id']]);
+        if ($biz) PlanAccessService::guardPublicLoyalty($biz);
         $location = DB::one('SELECT * FROM locations WHERE id=?', [(int)$payload['location_id']]);
         if (!Auth::customer()) {
             flash('warning', 'Log in first, then scan the counter QR again to collect your stamp.');
@@ -387,6 +445,9 @@ class CustomerController
         $card = DB::one('SELECT * FROM cards WHERE id=? AND customer_id=?', [(int)$params['id'], (int)$customer['id']]);
         if (!$card) json_response(['error' => 'Card not found'], 404);
         $biz = DB::one('SELECT * FROM businesses WHERE id=?', [(int)$card['business_id']]);
+        if ($biz && !PlanService::hasLoyalty((int)$biz['id'])) {
+            json_response(['error' => 'This shop has paused its stamp card, so there is no wallet pass to download right now. Your stamps are kept.'], 403);
+        }
         $program = LoyaltyService::program((int)$biz['id'], (int)$card['program_id']);
         if ($program) $card = array_merge($card, [
             'stamps_required' => $program['stamps_required'],

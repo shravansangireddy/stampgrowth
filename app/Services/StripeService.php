@@ -25,8 +25,13 @@ class StripeService
         return !self::isConfigured();
     }
 
-    /** Low-level Stripe API call (SDK if present, else cURL REST). */
-    public static function api(string $method, string $path, array $params = []): array
+    /**
+     * Low-level Stripe API call (SDK if present, else cURL REST).
+     * $idempotencyKey, when given, is sent as Stripe's Idempotency-Key
+     * header so a retried POST returns the first response instead of
+     * creating a second object (20261220h).
+     */
+    public static function api(string $method, string $path, array $params = [], ?string $idempotencyKey = null): array
     {
         $key = Env::get('STRIPE_SECRET_KEY');
         if (!$key) throw new \RuntimeException('Stripe is not configured.');
@@ -35,7 +40,8 @@ class StripeService
             // its requestor is reachable via \Stripe\ApiRequestor.
             \Stripe\Stripe::setApiKey($key);
             $requestor = new \Stripe\ApiRequestor($key);
-            [$response] = $requestor->request(strtolower($method), $path, $params);
+            [$response] = $requestor->request(strtolower($method), $path, $params,
+                $idempotencyKey ? ['Idempotency-Key' => $idempotencyKey] : null);
             return $response->toArray();
         }
         $ch = curl_init('https://api.stripe.com' . $path);
@@ -43,7 +49,8 @@ class StripeService
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 30,
             CURLOPT_USERPWD => $key . ':',
-            CURLOPT_HTTPHEADER => ['Content-Type: application/x-www-form-urlencoded'],
+            CURLOPT_HTTPHEADER => array_filter(['Content-Type: application/x-www-form-urlencoded',
+                $idempotencyKey ? 'Idempotency-Key: ' . $idempotencyKey : null]),
         ];
         if (strtoupper($method) === 'POST') {
             $opts[CURLOPT_POST] = true;
@@ -70,11 +77,27 @@ class StripeService
     {
         $sub = PlanService::subscription((int)$business['id']);
         if (!empty($sub['stripe_customer_id']) && !str_starts_with((string)$sub['stripe_customer_id'], 'cus_demo_')) return $sub['stripe_customer_id'];
+        // Reuse before minting (20261220j): a lost local row or a racing
+        // double submit used to create duplicate Stripe customers. Search
+        // by email and match on our business_id metadata, then create with
+        // a deterministic idempotency key so concurrent creates collide.
+        try {
+            $found = self::api('GET', '/v1/customers', ['email' => $email, 'limit' => 10]);
+            foreach ($found['data'] ?? [] as $candidate) {
+                if ((string)($candidate['metadata']['business_id'] ?? '') === (string)$business['id']
+                    && empty($candidate['deleted'])) {
+                    if ($sub) DB::update('subscriptions', ['stripe_customer_id' => $candidate['id']], 'id=?', [(int)$sub['id']]);
+                    return $candidate['id'];
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('Stripe customer lookup failed: ' . $e->getMessage());
+        }
         $customer = self::api('POST', '/v1/customers', [
             'email' => $email,
             'name' => $business['name'],
             'metadata' => ['business_id' => (string)$business['id']],
-        ]);
+        ], 'stampgrowth-customer-' . (int)$business['id']);
         if ($sub) DB::update('subscriptions', ['stripe_customer_id' => $customer['id']], 'id=?', [(int)$sub['id']]);
         return $customer['id'];
     }
@@ -94,6 +117,14 @@ class StripeService
         if (!self::isConfigured()) {
             throw new \RuntimeException('Stripe checkout is not configured.');
         }
+        // Defence in depth (20261220i): no caller may open a subscription
+        // Checkout for a business that already has a live Stripe
+        // subscription — that is the double-billing hole. First signups
+        // and local-only trials have no live Stripe id and pass through.
+        $guard = PlanChangeService::checkoutGuard(
+            PlanService::subscription((int)$business['id']), (int)$plan['id'], $interval);
+        if ($guard === 'same') throw new \RuntimeException(PlanChangeService::SAME_PLAN_MESSAGE);
+        if ($guard === 'blocked') throw new \RuntimeException(PlanChangeService::SAFEGUARD_MESSAGE);
         $priceId = match ($interval) {
             'yearly' => $plan['stripe_price_yearly'] ?? null,
             'quarterly' => $plan['stripe_price_quarterly'] ?? null,
@@ -125,6 +156,22 @@ class StripeService
                 'end_behavior' => ['missing_payment_method' => 'cancel'],
             ];
         }
+        // A plan with no stored price id (REVIEWS on its first signup, and
+        // any older plan nobody filled in) gets a real, reusable Stripe
+        // price rather than a fresh throwaway product on every checkout.
+        if (!$priceId) {
+            try {
+                $priceId = self::ensurePrice($plan, $interval);
+            } catch (\Throwable $e) {
+                // The restricted key may not carry Products/Prices write.
+                // Signup matters more than tidy Stripe objects, so this
+                // falls through to the inline price_data that always worked,
+                // and the log says why.
+                error_log('Stripe price provisioning failed for ' . ($plan['slug'] ?? $plan['id'])
+                    . '/' . $interval . ': ' . $e->getMessage() . ' — using inline price_data');
+                $priceId = null;
+            }
+        }
         if ($priceId) {
             $params['line_items'] = [['price' => $priceId, 'quantity' => 1]];
         } else {
@@ -142,8 +189,130 @@ class StripeService
             ]];
         }
         if ($couponCode && self::ensureCoupon($couponCode)) $params['discounts'] = [['coupon' => strtoupper($couponCode)]];
-        $session = self::api('POST', '/v1/checkout/sessions', $params);
+        // Double-submit / back-resubmit inside ten minutes returns the same
+        // Checkout Session instead of minting a second completable one
+        // (20261220j). A later deliberate retry gets a fresh session.
+        $idem = 'stampgrowth-checkout-' . hash('sha256', implode('|', [
+            (int)$business['id'], (int)$plan['id'], $interval, $trialDays,
+            strtoupper((string)$couponCode), intdiv(time(), 600),
+        ]));
+        $session = self::api('POST', '/v1/checkout/sessions', $params, $idem);
         return $session['url'];
+    }
+
+    /**
+     * Idempotent Stripe price for a plan + interval (build 20261220e).
+     *
+     * Three things keep this from creating duplicates, in the order they
+     * usually matter: the id is stored back on the plan row, so the next
+     * checkout never asks Stripe at all; the price carries a lookup_key
+     * derived from slug, interval and amount, so a lost database value or a
+     * second server finds the existing price instead of minting another; and
+     * the product id is deterministic, so concurrent first signups collide
+     * on the same product rather than each making one. The amount is part of
+     * the lookup_key on purpose — if an admin changes $24.99 to $27.99 and
+     * clears the stored id, the new price is a new price, because Stripe
+     * prices are immutable and reusing the old one would charge the old
+     * amount while the pricing page showed the new.
+     *
+     * Nothing here runs at deploy time. The first real checkout for an
+     * interval creates that interval's price; monthly, quarterly and yearly
+     * appear as people actually pick them. $api is injectable so the tests
+     * can drive the whole flow against a fake and prove the second call
+     * creates nothing.
+     */
+    public static function priceLookupKey(array $plan, string $interval): string
+    {
+        $interval = CardDesignService::normalizeInterval($interval);
+        $cents = (int)round(CardDesignService::intervalPrice($plan, $interval) * 100);
+        return 'stampgrowth_' . preg_replace('/[^a-z0-9]+/', '_', strtolower((string)($plan['slug'] ?? $plan['id'])))
+            . '_' . $interval . '_' . $cents;
+    }
+
+    public static function productId(array $plan): string
+    {
+        return 'stampgrowth-' . preg_replace('/[^a-z0-9]+/', '-', strtolower((string)($plan['slug'] ?? $plan['id'])));
+    }
+
+    public static function ensurePrice(array $plan, string $interval, ?callable $api = null, bool $persist = true): ?string
+    {
+        $interval = CardDesignService::normalizeInterval($interval);
+        $api ??= static fn(string $m, string $p, array $params = []): array => self::api($m, $p, $params);
+        $amount = CardDesignService::intervalPrice($plan, $interval);
+        if ($amount <= 0) return null;
+        $key = self::priceLookupKey($plan, $interval);
+
+        $found = self::findPriceByLookupKey($api, $key);
+        if ($found) {
+            if ($persist) self::storePriceId($plan, $interval, $found);
+            return $found;
+        }
+
+        $product = self::productId($plan);
+        try {
+            $api('GET', '/v1/products/' . rawurlencode($product));
+        } catch (\Throwable $e) {
+            try {
+                $api('POST', '/v1/products', [
+                    'id' => $product,
+                    'name' => 'StampGrowth ' . $plan['name'],
+                    'description' => (string)($plan['description'] ?? ''),
+                    'metadata' => ['plan_slug' => (string)($plan['slug'] ?? ''), 'plan_id' => (string)$plan['id']],
+                ]);
+            } catch (\Throwable $e2) {
+                // Someone else created it between the GET and the POST.
+                // Confirm it's really there before building a price on it.
+                $api('GET', '/v1/products/' . rawurlencode($product));
+            }
+        }
+
+        try {
+            $price = $api('POST', '/v1/prices', [
+                'product' => $product,
+                'currency' => 'usd',
+                'unit_amount' => (int)round($amount * 100),
+                'lookup_key' => $key,
+                'recurring' => $interval === 'yearly'
+                    ? ['interval' => 'year', 'interval_count' => 1]
+                    : ['interval' => 'month', 'interval_count' => $interval === 'quarterly' ? 3 : 1],
+                'metadata' => ['plan_slug' => (string)($plan['slug'] ?? ''), 'interval' => $interval],
+            ]);
+            $id = (string)($price['id'] ?? '');
+        } catch (\Throwable $e) {
+            // Stripe refuses a second price with the same lookup_key, which
+            // is exactly the race this is meant to survive. Read the winner.
+            $id = (string)(self::findPriceByLookupKey($api, $key) ?? '');
+            if ($id === '') throw $e;
+        }
+        if ($id === '') return null;
+        if ($persist) self::storePriceId($plan, $interval, $id);
+        return $id;
+    }
+
+    private static function findPriceByLookupKey(callable $api, string $key): ?string
+    {
+        try {
+            $list = $api('GET', '/v1/prices', ['lookup_keys' => [$key], 'active' => 'true', 'limit' => 1]);
+        } catch (\Throwable $e) {
+            return null;
+        }
+        $id = $list['data'][0]['id'] ?? null;
+        return $id ? (string)$id : null;
+    }
+
+    private static function storePriceId(array $plan, string $interval, string $priceId): void
+    {
+        $column = match ($interval) {
+            'yearly' => 'stripe_price_yearly',
+            'quarterly' => 'stripe_price_quarterly',
+            default => 'stripe_price_monthly',
+        };
+        try {
+            DB::update('plans', [$column => $priceId], 'id=?', [(int)$plan['id']]);
+        } catch (\Throwable $e) {
+            // The lookup_key still finds this price next time.
+            error_log('Stripe price id could not be stored: ' . $e->getMessage());
+        }
     }
 
     /**
@@ -291,6 +460,7 @@ class StripeService
             && ($existing['stripe_subscription_id'] ?? null) === $stripeSubId
             && strtoupper((string)($existing['coupon_code'] ?? '')) === strtoupper((string)$couponCode);
         if ($couponCode && !$alreadySynced) self::claimCouponSeat(strtoupper($couponCode));
+        AdminReviewsService::recordPlanChange($businessId, $existing ? (int)$existing['plan_id'] : null, $planId, $interval, 'stripe_trial');
         ReferralService::markReferredBonusApplied($businessId, $trialEnd);
         AuditService::log('subscription.trial_started_with_card', $businessId, 'subscription', $subId, [
             'plan_id' => $planId, 'interval' => $interval, 'trial_ends_at' => $trialEnd, 'via' => 'stripe',
@@ -347,12 +517,13 @@ class StripeService
             'amount' => round(max(0.0, $amount - $creditApplied), 2),
             'currency' => 'USD',
             'status' => 'paid',
-            'description' => 'LoyaltyStamp ' . $plan['name'] . ' (' . $interval . ')'
+            'description' => 'StampGrowth ' . $plan['name'] . ' (' . $interval . ')'
                 . ($creditApplied > 0 ? ' — referral credit applied: ' . money($creditApplied) : ''),
             'period_start' => date('Y-m-d H:i:s'),
             'period_end' => date('Y-m-d H:i:s', $periodEnd),
             'paid_at' => date('Y-m-d H:i:s'),
         ]);
+        AdminReviewsService::recordPlanChange($businessId, $existing ? (int)$existing['plan_id'] : null, $planId, $interval, 'stripe');
         AuditService::log('subscription.activated', $businessId, 'subscription', $subId, ['plan_id' => $planId, 'interval' => $interval]);
         UpgradePromptService::markConverted($businessId, $planId);
         ReferralService::onBusinessPaid($businessId, [
@@ -382,6 +553,12 @@ class StripeService
     /** Handle a decoded Stripe webhook event. */
     public static function handleEvent(array $event): void
     {
+        // Review kit orders (20261220g) first, and only when the event says
+        // so itself: metadata.type=review_kit_order is the whole test, so a
+        // kit payment or refund can never activate a subscription, claim a
+        // coupon seat or revoke a referral bonus. Everything without that
+        // metadata falls through exactly as before.
+        if (ReviewKitService::handleStripeEvent($event)) return;
         $type = $event['type'] ?? '';
         $obj = $event['data']['object'] ?? [];
         switch ($type) {
@@ -396,6 +573,10 @@ class StripeService
                 }
                 $planId = (int)($obj['metadata']['plan_id'] ?? 0);
                 $interval = CardDesignService::normalizeInterval($obj['metadata']['interval'] ?? 'monthly');
+                if ($businessId && $planId
+                    && PlanChangeService::recordDuplicateIfAny($businessId, $obj['subscription'] ?? null, 'checkout.session.completed')) {
+                    break; // flagged for admin; local row untouched
+                }
                 if ($businessId && $planId) {
                     if (($obj['metadata']['trial'] ?? '0') === '1') {
                         // Card upfront: subscription is trialing at Stripe;
@@ -419,6 +600,10 @@ class StripeService
             case 'customer.subscription.created':
                 $businessId = (int)($obj['metadata']['business_id'] ?? 0);
                 $planId = (int)($obj['metadata']['plan_id'] ?? 0);
+                if ($businessId
+                    && PlanChangeService::recordDuplicateIfAny($businessId, $obj['id'] ?? null, 'customer.subscription.created')) {
+                    break;
+                }
                 if ($businessId && $planId && ($obj['status'] ?? '') === 'trialing') {
                     self::syncTrialingSubscription($businessId, $planId,
                         CardDesignService::normalizeInterval($obj['metadata']['interval'] ?? 'monthly'),
@@ -437,6 +622,7 @@ class StripeService
                     if (!empty($period['start'])) $update['current_period_start'] = date('Y-m-d H:i:s', (int)$period['start']);
                     if (!empty($period['end'])) $update['current_period_end'] = date('Y-m-d H:i:s', (int)$period['end']);
                     DB::update('subscriptions', $update, 'id=?', [(int)$sub['id']]);
+                    PlanChangeService::applyDuePending((int)$sub['business_id']);
                     AuditService::log('subscription.invoice_paid', (int)$sub['business_id'], 'subscription', (int)$sub['id'],
                         ['amount' => ((int)($obj['amount_paid'] ?? 0)) / 100]);
                     // $0 trial invoices never earn the referrer bonus;
@@ -478,6 +664,7 @@ class StripeService
                     if (!empty($obj['trial_end'])) $update['trial_ends_at'] = date('Y-m-d H:i:s', (int)$obj['trial_end']);
                     if (!empty($obj['current_period_start'])) $update['current_period_start'] = date('Y-m-d H:i:s', (int)$obj['current_period_start']);
                     DB::update('subscriptions', $update, 'id=?', [(int)$sub['id']]);
+                    PlanChangeService::applyDuePending((int)$sub['business_id']);
                     $pmId = $obj['default_payment_method'] ?? null;
                     if ($pmId && $pmId !== ($sub['stripe_payment_method_id'] ?? null)) {
                         self::recordStripeCard((int)$sub['business_id'], (string)$pmId, $obj['customer'] ?? null);

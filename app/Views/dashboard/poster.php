@@ -1,12 +1,12 @@
 <?php use App\Services\QrService;
 $design = $design ?? \App\Services\CardDesignService::design($business);
 $qr = $qr ?? \App\Services\CardDesignService::qrSettings($business);
-$qrImg = fn(int $size) => QrService::imgStyled($joinUrl, $size, $qr['color'], $qr['bg'], $qr['center_logo'] ? ($logoFile ?? null) : null, 'Join ' . $business['name']);
+$qrImg = fn(int $size) => QrService::imgStyled($joinUrl, $size, $qr['color'], $qr['bg'], $qr['center_logo'] ? ($logoFile ?? null) : null, 'Join ' . $business['name'], $qr['module_style'] ?? 'classic');
 $frame = 'border:' . e($qr['style_def']['border']) . ';border-radius:' . e($qr['style_def']['radius']) . ';font-family:' . e($qr['style_def']['font']);
 ?><!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title><?= e($title) ?> — <?= e($business['name']) ?></title>
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<link href="/assets/css/app.css?v=20261218b" rel="stylesheet">
+<link href="/assets/css/app.css?v=20261220a" rel="stylesheet">
 <style>@media print { .no-print { display:none !important; } body { background:#fff !important; } }</style>
 </head><body class="bg-light">
 <div class="container py-4 text-center" style="max-width:640px">
@@ -19,7 +19,7 @@ $frame = 'border:' . e($qr['style_def']['border']) . ';border-radius:' . e($qr['
   </div>
   <?php if (($format ?? 'a4') === 'tent'): ?>
   <div class="card border-0 shadow p-4 mb-0" style="transform:rotate(180deg);<?= $frame ?>">
-    <h2 class="fw-bold" style="color:<?= e($design['bg']) ?>"><?= e($business['name']) ?> rewards</h2>
+    <h2 class="fw-bold" style="color:<?= e(\App\Services\CardDesignService::readableOn('#ffffff', $design['bg'])) ?>"><?= e($business['name']) ?> rewards</h2>
     <?php if ($program): ?><p class="fs-5">Collect <strong><?= (int)$program['stamps_required'] ?> stamps</strong> → <strong><?= e($program['reward_description']) ?></strong> 🎉</p><?php endif; ?>
     <div class="my-2"><?= $qrImg(200) ?></div>
     <p class="text-muted mb-0">Scan to join in 10 seconds · No app download<br><?= e($joinUrl) ?></p>
@@ -28,7 +28,7 @@ $frame = 'border:' . e($qr['style_def']['border']) . ';border-radius:' . e($qr['
   <?php endif; ?>
   <div class="card border-0 shadow p-5" style="<?= $frame ?>">
     <?php if ($business['logo_path']): ?><img src="<?= e($business['logo_path']) ?>" alt="" style="max-height:80px" class="mx-auto mb-3"><?php endif; ?>
-    <h1 class="fw-bold" style="color:<?= e($design['bg']) ?>"><?= e($business['name']) ?></h1>
+    <h1 class="fw-bold" style="color:<?= e(\App\Services\CardDesignService::readableOn('#ffffff', $design['bg'])) ?>"><?= e($business['name']) ?></h1>
     <p class="lead">Join our loyalty program!</p>
     <?php if ($program): ?>
     <p class="fs-5">Collect <strong><?= (int)$program['stamps_required'] ?> stamps</strong> and get<br><strong><?= e($program['reward_description']) ?></strong> 🎉</p>

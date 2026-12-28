@@ -122,7 +122,7 @@ class AdminGrowthController
              FROM crm_leads l LEFT JOIN businesses b ON b.id=l.business_id WHERE l.id=?',
             [(int)$params['id']]
         );
-        if (!$lead) { http_response_code(404); echo 'Lead not found.'; return; }
+        if (!$lead) { Middleware::notFound('Lead not found.'); return; }
         View::render('admin/crm_lead', [
             'title' => 'Lead — ' . $lead['name'],
             'lead' => $lead,

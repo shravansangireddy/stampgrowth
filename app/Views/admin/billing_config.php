@@ -4,7 +4,7 @@ PayPal Subscriptions is secondary when configured. Live mode only — no demo ch
 Secrets live in <code>.env</code> and are never shown here.</p>
 
 <div class="card border-0 shadow-sm mb-3"><div class="card-body">
-  <h2 class="h5">💙 PayPal
+  <h2 class="h5"><span aria-hidden="true">💙</span> PayPal
     <?php if ($status['configured']): ?>
     <span class="badge text-bg-success">configured</span>
     <?php else: ?>
@@ -55,7 +55,7 @@ Secrets live in <code>.env</code> and are never shown here.</p>
 </div></div>
 
 <div class="card border-0 shadow-sm mt-3"><div class="card-body">
-  <h2 class="h5">📱 Twilio Verify (SMS join codes)
+  <h2 class="h5"><span aria-hidden="true">📱</span> Twilio Verify (SMS join codes)
     <?php if (!empty($verify['configured'])): ?><span class="badge text-bg-success">configured</span>
     <?php else: ?><span class="badge text-bg-warning">not configured</span><?php endif; ?>
   </h2>

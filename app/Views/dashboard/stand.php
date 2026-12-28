@@ -62,13 +62,13 @@ $def = $qr['style_def'];
     <?php endif; ?>
   </p>
   <div class="qr">
-    <img src="<?= QrService::dataUriStyled($joinUrl, 340, $qr['color'], $qr['bg'], $qr['center_logo'] ? $logoFile : null) ?>"
+    <img src="<?= QrService::dataUriStyled($joinUrl, 340, $qr['color'], $qr['bg'], $qr['center_logo'] ? $logoFile : null, $qr['module_style'] ?? 'classic') ?>"
          width="340" height="340" alt="Scan to join">
   </div>
   <p><strong>Scan to join in 10 seconds</strong><br>No app. No account.</p>
   <div class="badges">
-    <span>Add to Apple Wallet</span>
-    <span class="google">Add to Google Wallet</span>
+    <span>Digital card on your phone</span>
+    <span class="google">No app to download</span>
   </div>
   <p class="url"><?= e($joinUrl) ?></p>
 </div>

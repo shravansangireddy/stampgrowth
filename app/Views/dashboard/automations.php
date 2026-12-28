@@ -1,4 +1,4 @@
-<h1 class="h3 fw-bold">🤖 Automations</h1>
+<h1 class="h3 fw-bold"><span aria-hidden="true">🤖</span> Automations</h1>
 <p class="text-muted">Prebuilt rules that bring customers back automatically. Toggle them, tune the thresholds, pick the channel.
 <?php if ($smsDemo): ?><span class="badge text-bg-warning">SMS demo mode — add Twilio keys in .env to send real texts</span><?php endif; ?></p>
 <div class="card border-0 shadow-sm mb-3"><div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-2">
@@ -30,28 +30,28 @@
     <div class="row g-2 mt-2">
       <?php if (in_array($rule['trigger_type'], ['no_visit_days', 'reward_unused_days'], true)): ?>
       <div class="col-md-2"><label class="form-label small">After (days)</label>
-        <input name="days" type="number" min="1" class="form-control" value="<?= (int)($tc['days'] ?? 30) ?>"></div>
+        <input name="days" type="number" min="1" class="form-control" value="<?= (int)($tc['days'] ?? 30) ?>" aria-label="After (days)"></div>
       <?php endif; ?>
       <div class="col-md-3"><label class="form-label small">Action</label>
-        <select name="action_type" class="form-select">
+        <select name="action_type" class="form-select" aria-label="Action">
           <?php foreach ($actions as $key => $label): ?>
           <option value="<?= e($key) ?>" <?= $rule['action_type'] === $key ? 'selected' : '' ?>><?= e($label) ?></option>
           <?php endforeach; ?>
         </select></div>
       <?php if ($rule['action_type'] === 'bonus_stamps'): ?>
       <div class="col-md-2"><label class="form-label small">Bonus stamps</label>
-        <input name="stamps" type="number" min="1" class="form-control" value="<?= (int)($ac['stamps'] ?? 1) ?>"></div>
+        <input name="stamps" type="number" min="1" class="form-control" value="<?= (int)($ac['stamps'] ?? 1) ?>" aria-label="Bonus stamps"></div>
       <?php endif; ?>
       <?php if ($rule['action_type'] === 'double_stamp_window'): ?>
       <div class="col-md-2"><label class="form-label small">Window (hours)</label>
-        <input name="hours" type="number" min="1" class="form-control" value="<?= (int)($ac['hours'] ?? 4) ?>"></div>
+        <input name="hours" type="number" min="1" class="form-control" value="<?= (int)($ac['hours'] ?? 4) ?>" aria-label="Window (hours)"></div>
       <?php endif; ?>
       <?php if (in_array($rule['action_type'], ['email', 'sms', 'push'], true)): ?>
       <div class="col-md-4"><label class="form-label small"><?= $rule['action_type'] === 'push' ? 'Push title' : 'Subject' ?></label>
         <input name="<?= $rule['action_type'] === 'push' ? 'title' : 'subject' ?>" class="form-control"
                value="<?= e($ac['subject'] ?? $ac['title'] ?? '') ?>"></div>
       <div class="col-md-12"><label class="form-label small">Message ({{name}} and {{business}} are filled in)</label>
-        <textarea name="body" class="form-control" rows="2"><?= e($ac['body'] ?? '') ?></textarea></div>
+        <textarea name="body" class="form-control" rows="2" aria-label="Message ({{name}} and {{business}} are filled in)"><?= e($ac['body'] ?? '') ?></textarea></div>
       <?php endif; ?>
     </div>
     <button class="btn btn-primary btn-sm mt-3">Save rule</button>

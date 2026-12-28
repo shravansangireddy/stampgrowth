@@ -15,6 +15,9 @@ class Router
 
     public function dispatch(string $method, string $uri): void
     {
+        // HEAD is GET without a body (20261228a): agents probing
+        // /llms.txt or the MCP server card must not get a 404.
+        if ($method === 'HEAD') $method = 'GET';
         $path = '/' . trim(parse_url($uri, PHP_URL_PATH) ?? '/', '/');
         if ($path !== '/') $path = rtrim($path, '/');
         foreach ($this->routes as [$m, $pattern, $regex, $handler]) {
@@ -22,6 +25,9 @@ class Router
             if (preg_match($regex, $path, $matches)) {
                 $params = array_filter($matches, 'is_string', ARRAY_FILTER_USE_KEY);
                 $params = array_map('urldecode', $params);
+                // Plan gating in one place (20261220e): the pattern, not the
+                // URL, decides. Ungated routes cost one array lookup.
+                \App\Services\PlanAccessService::guardRoute($pattern);
                 if (is_array($handler)) {
                     [$class, $action] = $handler;
                     (new $class())->$action($params);

@@ -1,7 +1,7 @@
 <a href="/staff">← Staff home</a>
 <h1 class="h3 fw-bold mt-2">Find customer</h1>
 <form method="get" action="/staff/search" class="d-flex gap-2 mb-3">
-  <input name="q" value="<?= e($q) ?>" class="form-control form-control-lg" placeholder="Phone, email or name" autofocus>
+  <input name="q" value="<?= e($q) ?>" class="form-control form-control-lg" placeholder="Phone, email or name" autofocus aria-label="Phone, email or name">
   <button class="btn btn-success btn-lg">Search</button>
 </form>
 <?php foreach ($results as $c): ?>
@@ -38,9 +38,9 @@
   <?php endforeach; ?>
   <form method="post" action="/staff/stamp" class="row g-2 mt-3">
     <?= csrf_field() ?><input type="hidden" name="customer_id" value="<?= (int)$c['id'] ?>">
-    <div class="col-5"><select name="program_id" class="form-select">
+    <div class="col-5"><select name="program_id" class="form-select" aria-label="Program id">
       <?php foreach ($programs as $p): ?><option value="<?= (int)$p['id'] ?>"><?= e($p['name']) ?></option><?php endforeach; ?></select></div>
-    <div class="col-3"><select name="location_id" class="form-select">
+    <div class="col-3"><select name="location_id" class="form-select" aria-label="Location id">
       <?php foreach ($locations as $loc): ?><option value="<?= (int)$loc['id'] ?>"><?= e($loc['name']) ?></option><?php endforeach; ?></select></div>
     <div class="col-2"><input name="quantity" type="number" min="1" max="20" value="1" class="form-control" aria-label="Stamps"></div>
     <div class="col-2"><input name="amount" type="number" step="0.01" min="0" class="form-control" placeholder="$ spent" aria-label="Amount spent"></div>

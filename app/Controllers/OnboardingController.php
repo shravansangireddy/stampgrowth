@@ -13,9 +13,11 @@ use App\Services\OnboardingService;
 use App\Services\PlanService;
 use App\Services\ReferralService;
 use App\Services\PayPalService;
+use App\Services\PlanChangeService;
 use App\Services\StripeService;
 use App\Services\TierService;
 use App\Services\TrialBillingService;
+use App\Services\ReviewService;
 
 /**
  * Sign-up wizard: account (AuthController::signup) → business profile →
@@ -72,6 +74,8 @@ class OnboardingController
             'trialDays' => $referralTrialDays,
             'referralBonus' => $referralTrialDays > TrialBillingService::TRIAL_DAYS,
             'trialEndDate' => date('M j, Y', time() + $referralTrialDays * 86400),
+            'business' => $biz,
+            'reviewUrl' => $biz ? ReviewService::publicUrl($biz['slug'], null, 'qr') : null,
         ], 'layouts/app');
     }
 
@@ -79,6 +83,17 @@ class OnboardingController
     {
         Csrf::guard();
         $user = Middleware::requireRole(['owner']);
+        // Back-resubmit guard (20261220j): this session already created its
+        // business — resubmitting the form must not create a second one.
+        $existingId = (int)($_SESSION['onboarding']['business_id'] ?? 0);
+        if ($existingId) {
+            $existing = DB::one('SELECT id FROM businesses WHERE id=? AND owner_id=?', [$existingId, (int)$user['id']]);
+            if ($existing) {
+                Auth::setActiveBusiness($existingId);
+                if ((int)($_SESSION['onboarding']['step'] ?? 2) < 3) $_SESSION['onboarding']['step'] = 3;
+                redirect('/onboarding');
+            }
+        }
         $name = trim((string)input('name'));
         if ($name === '') { flash('danger', 'Business name is required.'); redirect('/onboarding'); }
         $slug = slugify($name);
@@ -129,6 +144,10 @@ class OnboardingController
         Middleware::requireRole(['owner']);
         $businessId = (int)($_SESSION['onboarding']['business_id'] ?? Auth::businessId());
         if (!$businessId) redirect('/onboarding');
+        if ((int)DB::scalar('SELECT COUNT(*) FROM locations WHERE business_id=?', [$businessId]) > 0
+            && (int)($_SESSION['onboarding']['step'] ?? 0) > 3) {
+            redirect('/onboarding'); // back-resubmit: location already saved
+        }
         $name = trim((string)input('name')) ?: 'Main location';
         DB::insert('locations', [
             'business_id' => $businessId,
@@ -153,6 +172,10 @@ class OnboardingController
         Middleware::requireRole(['owner']);
         $businessId = (int)($_SESSION['onboarding']['business_id'] ?? Auth::businessId());
         if (!$businessId) redirect('/onboarding');
+        if (!empty($_SESSION['onboarding']['program_done'])) {
+            $_SESSION['onboarding']['step'] = !empty($_SESSION['onboarding']['plan_chosen']) ? 6 : 5;
+            redirect('/onboarding'); // back-resubmit: program already saved
+        }
         $type = in_array(input('type'), ['stamp', 'points', 'tiers'], true) ? input('type') : 'stamp';
         DB::insert('loyalty_programs', [
             'business_id' => $businessId,
@@ -168,7 +191,41 @@ class OnboardingController
             'welcome_bonus' => max(0, int_input('welcome_bonus', 1)),
             'birthday_reward' => trim((string)input('birthday_reward')) ?: null,
         ]);
-        $_SESSION['onboarding']['step'] = 5;
+        $_SESSION['onboarding']['program_done'] = true;
+        $_SESSION['onboarding']['step'] = !empty($_SESSION['onboarding']['plan_chosen']) ? 6 : 5;
+        redirect('/onboarding');
+    }
+
+    /**
+     * Step 4 for REVIEWS (20261220e): Google review link or Place ID, then
+     * the review page and its QR. Skippable — the page takes private notes
+     * either way, and the checklist keeps asking for the link.
+     */
+    public function review(): void
+    {
+        Csrf::guard();
+        Middleware::requireRole(['owner']);
+        $businessId = (int)($_SESSION['onboarding']['business_id'] ?? Auth::businessId());
+        if (!$businessId) redirect('/onboarding');
+        if (!input('skip')) {
+            $url = trim((string)input('google_review_url'));
+            $placeId = trim((string)input('google_place_id'));
+            $validUrl = $url !== '' ? ReviewService::validateReviewUrl($url) : null;
+            if ($url !== '' && $validUrl === null) {
+                flash('danger', 'That doesn\'t look like a Google review link. Paste the link Google gives you under \'Get more reviews\', or enter your Place ID instead.');
+                redirect('/onboarding');
+            }
+            if ($placeId !== '' && ReviewService::urlFromPlaceId($placeId) === null) {
+                flash('danger', 'That Place ID doesn\'t look right — Place IDs are letters, numbers, dashes and underscores, with no spaces or slashes.');
+                redirect('/onboarding');
+            }
+            if ($validUrl !== null || $placeId !== '') {
+                try { DB::update('businesses', ['google_review_url' => $validUrl], 'id=?', [$businessId]); } catch (\Throwable $e) {}
+                try { DB::update('businesses', ['google_place_id' => $placeId !== '' ? $placeId : null], 'id=?', [$businessId]); } catch (\Throwable $e) {}
+            }
+        }
+        $_SESSION['onboarding']['review_done'] = true;
+        $_SESSION['onboarding']['step'] = !empty($_SESSION['onboarding']['plan_chosen']) ? 6 : 5;
         redirect('/onboarding');
     }
 
@@ -194,10 +251,24 @@ class OnboardingController
                 redirect('/onboarding');
             }
         }
-        $_SESSION['onboarding']['step'] = 6;
         $_SESSION['onboarding']['business_id'] = $businessId;
         $_SESSION['onboarding']['plan_id'] = (int)$plan['id'];
         $_SESSION['onboarding']['plan'] = $plan['slug'];
+        $_SESSION['onboarding']['plan_chosen'] = true;
+        // Changing your mind here shouldn't skip the setup your plan needs
+        // (20261220e). A program created on the way to REVIEWS stays in the
+        // database, locked — upgrading later finds it where you left it.
+        $hasProgram = !empty($_SESSION['onboarding']['program_done'])
+            || (int)DB::scalar('SELECT COUNT(*) FROM loyalty_programs WHERE business_id=?', [$businessId]) > 0;
+        if (PlanService::isReviewsOnly($plan) && empty($_SESSION['onboarding']['review_done'])) {
+            $_SESSION['onboarding']['setup'] = 'reviews';
+            $_SESSION['onboarding']['step'] = 4;
+        } elseif (!PlanService::isReviewsOnly($plan) && !$hasProgram) {
+            $_SESSION['onboarding']['setup'] = 'program';
+            $_SESSION['onboarding']['step'] = 4;
+        } else {
+            $_SESSION['onboarding']['step'] = 6;
+        }
         $_SESSION['onboarding']['interval'] = $interval;
         $_SESSION['onboarding']['coupon'] = $coupon !== '' ? $coupon : null;
         redirect('/onboarding');
@@ -223,6 +294,13 @@ class OnboardingController
         $interval = \App\Services\CardDesignService::normalizeInterval((string)($data['interval'] ?? 'monthly'));
         $coupon = !empty($data['coupon']) ? strtoupper((string)$data['coupon']) : null;
         $couponRow = $coupon ? DB::one('SELECT * FROM coupons WHERE code=? AND is_active=1', [$coupon]) : null;
+
+        // Safeguard (20261220i): back-resubmit after the webhook already
+        // created a live Stripe subscription must not mint a second one.
+        $guard = PlanChangeService::checkoutGuard(
+            PlanService::subscription($businessId), (int)$plan['id'], $interval);
+        if ($guard === 'same') { flash('info', PlanChangeService::SAME_PLAN_MESSAGE); redirect('/dashboard/billing'); }
+        if ($guard === 'blocked') { flash('warning', PlanChangeService::SAFEGUARD_MESSAGE); redirect('/dashboard/billing'); }
 
         // Referred signups: 44-day trial (14 + 1 month free).
         $trialDays = ReferralService::trialDaysForBusiness($biz);

@@ -48,6 +48,30 @@ class CardDesignService
             'stamp_icon' => 'scissors', 'reward_icon' => 'sparkle',
             'font' => 'system-ui, sans-serif',
         ],
+        'bakery' => [
+            'label' => 'Bakery', 'bg' => '#fff7ed', 'stamp' => '#c2410c',
+            'reward' => '#9a3412', 'text' => '#431407',
+            'stamp_icon' => 'gift', 'reward_icon' => 'star',
+            'font' => 'Georgia, serif',
+        ],
+        'car-wash' => [
+            'label' => 'Car Wash', 'bg' => '#0c4a6e', 'stamp' => '#38bdf8',
+            'reward' => '#bae6fd', 'text' => '#f0f9ff',
+            'stamp_icon' => 'car', 'reward_icon' => 'sparkle',
+            'font' => 'system-ui, sans-serif',
+        ],
+        'fitness' => [
+            'label' => 'Fitness', 'bg' => '#14532d', 'stamp' => '#4ade80',
+            'reward' => '#bbf7d0', 'text' => '#f0fdf4',
+            'stamp_icon' => 'bolt', 'reward_icon' => 'star',
+            'font' => 'system-ui, sans-serif',
+        ],
+        'generic' => [
+            'label' => 'Generic', 'bg' => '#6d28d9', 'stamp' => '#f59e0b',
+            'reward' => '#fde68a', 'text' => '#ffffff',
+            'stamp_icon' => 'star', 'reward_icon' => 'gift',
+            'font' => 'system-ui, sans-serif',
+        ],
     ];
 
     /** Inline SVG path data (24x24 viewBox, fill) — no emoji, no webfont. */
@@ -60,6 +84,8 @@ class CardDesignService
         'check' => 'M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z',
         'gift' => 'M20 7h-2.2A3.5 3.5 0 0 0 14 3.6C12.6 3.6 12 5 12 6c0-1-.6-2.4-2-2.4A3.5 3.5 0 0 0 6.2 7H4v4h7V9h2v2h7V7zM5 13v8h6v-8H5zm8 8h6v-8h-6v8z',
         'sparkle' => 'M12 2l1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2zm7 11l.9 3.1L23 17l-3.1.9L19 21l-.9-3.1L15 17l3.1-.9L19 13z',
+        'car' => 'M5 11l1.5-4.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11h1a1 1 0 0 1 1 1v5h-2v2h-3v-2H8v2H5v-2H3v-5a1 1 0 0 1 1-1h1zm2.2 0h9.6l-1-3H8.2l-1 3zM7 15.5A1.5 1.5 0 1 0 7 12.5a1.5 1.5 0 0 0 0 3zm10 0a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
+        'bolt' => 'M13 2L4 14h6l-1 8 9-12h-6l1-8z',
     ];
 
     /** QR frame styles for poster / stand graphic. */
@@ -92,19 +118,89 @@ class CardDesignService
         return $slug && isset(self::QR_STYLES[$slug]) ? $slug : 'simple';
     }
 
+    /** QR module (dot) shapes, independent of the frame style above. */
+    public const QR_MODULE_STYLES = [
+        'classic' => 'Classic squares',
+        'rounded' => 'Rounded',
+        'dots' => 'Dots',
+        'elegant' => 'Elegant',
+        'boho' => 'Boho',
+        'artistic' => 'Artistic',
+    ];
+
+    public static function validQrModuleStyle(?string $slug): string
+    {
+        return $slug && isset(self::QR_MODULE_STYLES[$slug]) ? $slug : 'classic';
+    }
+
+    /**
+     * Scannability guard: QR modules must be clearly darker than the
+     * background. Inverted or low-contrast codes fail on real phone
+     * cameras in shop lighting, so we require dark-on-light at >= 4:1.
+     */
+    public static function qrContrastOk(string $fg, string $bg): bool
+    {
+        return self::luminance($fg) < self::luminance($bg)
+            && self::contrastRatio($fg, $bg) >= 4.0;
+    }
+
+    /** Safe fallback colours when a saved/picked pair would not scan. */
+    public static function qrSafeColors(string $fg, string $bg): array
+    {
+        return self::qrContrastOk($fg, $bg) ? [$fg, $bg] : ['#111827', '#ffffff'];
+    }
+
+    /** WCAG relative luminance of a #rrggbb colour. */
+    public static function luminance(string $hex): float
+    {
+        $hex = ltrim(strtolower($hex), '#');
+        if (!preg_match('/^[0-9a-f]{6}$/', $hex)) return 0.0;
+        $lin = static function (int $v): float {
+            $c = $v / 255;
+            return $c <= 0.03928 ? $c / 12.92 : (($c + 0.055) / 1.055) ** 2.4;
+        };
+        return 0.2126 * $lin(hexdec(substr($hex, 0, 2)))
+             + 0.7152 * $lin(hexdec(substr($hex, 2, 2)))
+             + 0.0722 * $lin(hexdec(substr($hex, 4, 2)));
+    }
+
+    /** WCAG contrast ratio between two #rrggbb colours (1.0–21.0). */
+    public static function contrastRatio(string $a, string $b): float
+    {
+        $la = self::luminance($a); $lb = self::luminance($b);
+        return (max($la, $lb) + 0.05) / (min($la, $lb) + 0.05);
+    }
+
+    /**
+     * Foreground colour guaranteed readable on $bg (WCAG 1.4.3, >= 4.5:1):
+     * keep the preferred colour when it passes, otherwise black or white,
+     * whichever contrasts more. Brand colours stay; unreadable text does not
+     * (20261224h: purple card bg + dark preset text was 2.14:1).
+     */
+    public static function readableOn(string $bg, string $preferred): string
+    {
+        if (self::contrastRatio($bg, $preferred) >= 4.5) return strtolower($preferred);
+        return self::contrastRatio($bg, '#ffffff') >= self::contrastRatio($bg, '#000000')
+            ? '#ffffff' : '#000000';
+    }
+
     /** Effective design for a business row (designer columns over brand colours). */
     public static function design(array $business): array
     {
         $template = self::validTemplate($business['card_template'] ?? null);
         $preset = self::TEMPLATES[$template];
         $hasCustom = !empty($business['card_bg_color']);
+        $bg = self::validColor($business['card_bg_color'] ?? null, $hasCustom ? $preset['bg'] : ($business['primary_color'] ?? $preset['bg']));
+        $stamp = self::validColor($business['card_stamp_color'] ?? null, $business['secondary_color'] ?? $preset['stamp']);
+        $text = self::readableOn($bg, self::validColor($business['card_text_color'] ?? null, $preset['text']));
         return [
             'template' => $template,
             'template_label' => $preset['label'],
-            'bg' => self::validColor($business['card_bg_color'] ?? null, $hasCustom ? $preset['bg'] : ($business['primary_color'] ?? $preset['bg'])),
-            'stamp' => self::validColor($business['card_stamp_color'] ?? null, $business['secondary_color'] ?? $preset['stamp']),
-            'reward' => self::validColor($business['card_reward_color'] ?? null, $preset['reward']),
-            'text' => self::validColor($business['card_text_color'] ?? null, $preset['text']),
+            'bg' => $bg,
+            'stamp' => $stamp,
+            'stamp_text' => self::readableOn($stamp, $text),
+            'reward' => self::readableOn($bg, self::validColor($business['card_reward_color'] ?? null, $preset['reward'])),
+            'text' => $text,
             'stamp_icon' => self::validIcon($business['card_stamp_icon'] ?? null, $preset['stamp_icon']),
             'reward_icon' => self::validIcon($business['card_reward_icon'] ?? null, $preset['reward_icon']),
             'header_image' => $business['card_header_image'] ?? null,
@@ -117,11 +213,15 @@ class CardDesignService
     public static function qrSettings(array $business): array
     {
         $style = self::validQrStyle($business['qr_style'] ?? null);
+        $color = self::validColor($business['qr_color'] ?? null, '#111827');
+        $bg = self::validColor($business['qr_bg_color'] ?? null, '#ffffff');
+        [$color, $bg] = self::qrSafeColors($color, $bg);
         return [
             'style' => $style,
             'style_def' => self::QR_STYLES[$style],
-            'color' => self::validColor($business['qr_color'] ?? null, '#111827'),
-            'bg' => self::validColor($business['qr_bg_color'] ?? null, '#ffffff'),
+            'module_style' => self::validQrModuleStyle($business['qr_module_style'] ?? null),
+            'color' => $color,
+            'bg' => $bg,
             'center_logo' => !empty($business['qr_center_logo']),
         ];
     }

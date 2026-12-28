@@ -4,6 +4,7 @@ namespace App\Middleware;
 use App\Core\Auth;
 use App\Core\DB;
 use App\Services\PlanService;
+use App\Core\View;
 use App\Services\UpgradePromptService;
 
 /** Role / tenant / plan middleware helpers, called at the top of controllers. */
@@ -20,11 +21,58 @@ class Middleware
     {
         $user = self::requireLogin();
         if (!in_array($user['role_slug'], $roles, true)) {
-            http_response_code(403);
-            echo '403 — You do not have access to this area.';
-            exit;
+            $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+            if ($path === '/wallet' || str_starts_with($path, '/wallet/')) {
+                self::forbidden(
+                    'Customer cards need a customer login',
+                    'You are signed in with a store or admin account, so there are no customer cards here. Log in as a customer to open your cards, or head back to your own area.',
+                    self::homeLinks($user['role_slug'] ?? '')
+                );
+            }
+            self::forbidden(
+                'You do not have access to this area',
+                'You are signed in, but this page belongs to a different kind of account.',
+                self::homeLinks($user['role_slug'] ?? '')
+            );
         }
         return $user;
+    }
+
+    /** Links back to the area the signed-in role actually owns. */
+    private static function homeLinks(string $role): array
+    {
+        $links = match ($role) {
+            'super_admin' => [['/admin', 'Admin panel'], ['/my-stores', 'My Stores']],
+            'owner' => [['/dashboard', 'Merchant dashboard'], ['/my-stores', 'My Stores']],
+            'staff' => [['/staff', 'Staff app'], ['/my-stores', 'My Stores']],
+            'customer' => [['/wallet', 'My cards']],
+            default => [],
+        };
+        $links[] = ['/customer/login', 'Customer login'];
+        $links[] = ['/', 'Go home'];
+        return $links;
+    }
+
+    /** Styled 403 page in the site layout (20261224h); ends the request. */
+    public static function forbidden(string $heading, string $message, array $links = [['/', 'Go home']]): never
+    {
+        http_response_code(403);
+        View::render('errors/403', [
+            'title' => $heading . ' — StampGrowth',
+            'heading' => $heading, 'message' => $message, 'links' => $links,
+            'noindex' => true,
+        ], 'layouts/main');
+        exit;
+    }
+
+    /** Styled 404 page in the site layout; caller returns after this. */
+    public static function notFound(string $message = 'That page could not be found.'): void
+    {
+        http_response_code(404);
+        View::render('errors/404', [
+            'title' => 'Page not found — StampGrowth',
+            'message' => $message, 'noindex' => true,
+        ], 'layouts/main');
     }
 
     /** Owner/staff must belong to a business; suspended businesses are blocked. */
@@ -34,9 +82,11 @@ class Middleware
         $biz = Auth::business();
         if (!$biz) { flash('warning', 'Finish setting up your business first.'); redirect('/onboarding'); }
         if ($biz['status'] === 'suspended') {
-            http_response_code(403);
-            echo 'This business account is suspended. Please contact support.';
-            exit;
+            self::forbidden(
+                'This business account is suspended',
+                'Please contact support and we will help you sort it out.',
+                [['/contact', 'Contact support'], ['/', 'Go home']]
+            );
         }
         return $biz;
     }

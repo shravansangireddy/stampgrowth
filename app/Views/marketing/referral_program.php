@@ -1,7 +1,7 @@
 <?php /** Public referral program page (build 20261213i). Expects $growthPrice, $examples, $isOwner. */ ?>
 <section class="hero">
   <div class="container py-5 text-center" style="max-width:900px">
-    <span class="badge text-bg-warning mb-3">🎁 StampGrowth Referral Program</span>
+    <span class="badge text-bg-warning mb-3">StampGrowth Referral Program</span>
     <h1 class="display-4 fw-bold">Refer a business.<br>Get 6 months free.</h1>
     <p class="lead text-muted mt-3">Know another café, salon, ice cream shop or car wash still handing out
     paper punch cards? Send them your referral link. They start with a month on us — and once they pay
@@ -15,7 +15,7 @@
         <a href="/login" class="btn btn-outline-secondary btn-lg">Log in to get my referral link</a>
       <?php endif; ?>
     </div>
-    <p class="text-muted small mt-3">No cap on referrals · One bonus per referred business · Credits expire 24 months after earning</p>
+    <p class="text-muted small mt-3">Refer as many businesses as you like · One bonus per referred business · Credits expire 24 months after earning, so unused months don't roll forever</p>
   </div>
 </section>
 
@@ -24,7 +24,7 @@
     <div class="col-md-5">
       <div class="card h-100 border-0 shadow-sm text-center">
         <div class="card-body p-4">
-          <div class="fs-1">🙋</div>
+          
           <div class="text-muted small text-uppercase fw-bold mt-2">They get</div>
           <h2 class="fw-bold">1 month free</h2>
           <p class="text-muted mb-0">Your referred business gets a <strong>44-day free trial</strong> —
@@ -36,7 +36,7 @@
     <div class="col-md-5">
       <div class="card h-100 border-0 shadow text-center" style="outline:3px solid #6d28d9">
         <div class="card-body p-4">
-          <div class="fs-1">🎉</div>
+          
           <div class="text-muted small text-uppercase fw-bold mt-2">You get</div>
           <h2 class="fw-bold">6 months free</h2>
           <p class="text-muted mb-0">After their <strong>first package payment</strong>, 6 free months land
@@ -53,17 +53,17 @@
     <h2 class="text-center fw-bold mb-4">How it works</h2>
     <div class="row g-4">
       <div class="col-md-4"><div class="card h-100 border-0 shadow-sm"><div class="card-body text-center p-4">
-        <div class="display-5">1️⃣</div><h3 class="h5 mt-3">Share your link</h3>
-        <p class="text-muted">Every StampGrowth business gets a personal referral link in
+        <div class="display-5 fw-bold" aria-hidden="true">1</div><h3 class="h5 mt-3">Share your link</h3>
+        <p class="text-muted">Every business on a stamp-card plan (LITE, GROWTH or PREMIUM) gets a personal referral link in
         <strong>Dashboard → Referrals</strong>. Text it, email it, or hand it over with your QR poster.</p>
       </div></div></div>
       <div class="col-md-4"><div class="card h-100 border-0 shadow-sm"><div class="card-body text-center p-4">
-        <div class="display-5">2️⃣</div><h3 class="h5 mt-3">They sign up &amp; get 44 days free</h3>
+        <div class="display-5 fw-bold" aria-hidden="true">2</div><h3 class="h5 mt-3">They sign up &amp; get 44 days free</h3>
         <p class="text-muted">They create their stamp card with a <strong>44-day trial</strong> (14 days + 1 month
         free). Your bonus shows as <em>pending</em> in your tracking while they try it out.</p>
       </div></div></div>
       <div class="col-md-4"><div class="card h-100 border-0 shadow-sm"><div class="card-body text-center p-4">
-        <div class="display-5">3️⃣</div><h3 class="h5 mt-3">First payment unlocks your 6 months</h3>
+        <div class="display-5 fw-bold" aria-hidden="true">3</div><h3 class="h5 mt-3">First payment unlocks your 6 months</h3>
         <p class="text-muted">When their trial ends and their first package payment succeeds, your
         <strong>6 free months</strong> are earned and start applying at your renewals automatically.</p>
       </div></div></div>

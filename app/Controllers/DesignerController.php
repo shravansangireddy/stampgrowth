@@ -38,6 +38,7 @@ class DesignerController
             'program' => LoyaltyService::program((int)$biz['id']),
             'design' => CardDesignService::design($biz),
             'templates' => CardDesignService::TEMPLATES,
+            'reviewEnabled' => !isset($biz['review_enabled']) || !empty($biz['review_enabled']),
             'icons' => array_keys(CardDesignService::ICONS),
         ], 'layouts/app');
     }
@@ -80,6 +81,9 @@ class DesignerController
         ];
         try {
             DB::update('businesses', $data, 'id=?', [(int)$biz['id']]);
+            // Google reviews toggle lives on the designer too; same
+            // businesses.review_enabled switch as Feedback settings.
+            try { DB::update('businesses', ['review_enabled' => input('review_enabled') ? 1 : 0], 'id=?', [(int)$biz['id']]); } catch (\Throwable $e) {}
             if ($program) {
                 DB::update('loyalty_programs', $programData, 'id=? AND business_id=?', [(int)$program['id'], (int)$biz['id']]);
             } else {
@@ -138,6 +142,8 @@ class DesignerController
         if (input('color')) $settings['color'] = CardDesignService::validColor((string)input('color'), $settings['color']);
         if (input('bg')) $settings['bg'] = CardDesignService::validColor((string)input('bg'), $settings['bg']);
         if (isset($_GET['logo'])) $settings['center_logo'] = (bool)input('logo');
+        if (input('module')) $settings['module_style'] = CardDesignService::validQrModuleStyle((string)input('module'));
+        [$settings['color'], $settings['bg']] = CardDesignService::qrSafeColors($settings['color'], $settings['bg']);
         View::render('dashboard/qr', [
             'title' => 'QR code & stand',
             'business' => $biz,
@@ -145,6 +151,7 @@ class DesignerController
             'design' => CardDesignService::design($biz),
             'qr' => $settings,
             'styles' => CardDesignService::QR_STYLES,
+            'moduleStyles' => CardDesignService::QR_MODULE_STYLES,
             'joinUrl' => app_url('join/' . $biz['slug']),
             'shortUrl' => app_url('j/' . $biz['slug']),
             'logoFile' => self::logoFile($biz),
@@ -157,16 +164,27 @@ class DesignerController
         $biz = $this->biz();
         Middleware::guardWritable((int)$biz['id']);
         $current = CardDesignService::qrSettings($biz);
-        try {
-            DB::update('businesses', [
-                'qr_style' => CardDesignService::validQrStyle((string)input('qr_style')),
-                'qr_color' => CardDesignService::validColor((string)input('qr_color'), $current['color']),
-                'qr_bg_color' => CardDesignService::validColor((string)input('qr_bg_color'), $current['bg']),
-                'qr_center_logo' => input('qr_center_logo') ? 1 : 0,
-            ], 'id=?', [(int)$biz['id']]);
-        } catch (\Throwable $e) {
-            flash('danger', 'Could not save QR style — has migration 003 been applied?');
+        $color = CardDesignService::validColor((string)input('qr_color'), $current['color']);
+        $bg = CardDesignService::validColor((string)input('qr_bg_color'), $current['bg']);
+        if (!CardDesignService::qrContrastOk($color, $bg)) {
+            flash('danger', 'Those QR colors would not scan reliably: the code must be clearly darker than its background (at least 4:1 contrast). Pick a darker code colour or a lighter background — nothing was saved.');
             redirect('/dashboard/qr');
+        }
+        $data = [
+            'qr_style' => CardDesignService::validQrStyle((string)input('qr_style')),
+            'qr_color' => $color,
+            'qr_bg_color' => $bg,
+            'qr_center_logo' => input('qr_center_logo') ? 1 : 0,
+        ];
+        try {
+            DB::update('businesses', $data + ['qr_module_style' => CardDesignService::validQrModuleStyle((string)input('qr_module_style'))], 'id=?', [(int)$biz['id']]);
+        } catch (\Throwable $e) {
+            // Pre-migration 020: save the rest, module shape defaults classic.
+            try { DB::update('businesses', $data, 'id=?', [(int)$biz['id']]); }
+            catch (\Throwable $e2) {
+                flash('danger', 'Could not save QR style — has migration 003 been applied?');
+                redirect('/dashboard/qr');
+            }
         }
         AuditService::log('qr_style.updated', (int)$biz['id']);
         flash('success', 'QR style saved. Poster, table tent and stand graphic now use it.');
@@ -182,15 +200,19 @@ class DesignerController
         if (input('color')) $settings['color'] = CardDesignService::validColor((string)input('color'), $settings['color']);
         if (input('bg')) $settings['bg'] = CardDesignService::validColor((string)input('bg'), $settings['bg']);
         $centerLogo = isset($_GET['logo']) ? (bool)input('logo') : $settings['center_logo'];
+        if (input('module')) $settings['module_style'] = CardDesignService::validQrModuleStyle((string)input('module'));
+        [$settings['color'], $settings['bg']] = CardDesignService::qrSafeColors($settings['color'], $settings['bg']);
         $png = QrService::pngBytes(
             app_url('j/' . $biz['slug']),
             900,
             $settings['color'],
             $settings['bg'],
-            $centerLogo ? self::logoFile($biz) : null
+            $centerLogo ? self::logoFile($biz) : null,
+            $settings['module_style']
         );
         if ($png === null) {
             http_response_code(500);
+            header('Content-Type: text/plain; charset=utf-8');
             echo 'QR generation unavailable (GD extension required).';
             return;
         }
@@ -199,6 +221,22 @@ class DesignerController
         header('Content-Disposition: attachment; filename="qr-' . $biz['slug'] . '-' . $settings['style'] . '.png"');
         header('Content-Length: ' . strlen($png));
         echo $png;
+    }
+
+    /** QR-only PDF (one page, shop name + code + join link). */
+    public function qrPdf(): void
+    {
+        $biz = $this->biz();
+        $settings = CardDesignService::qrSettings($biz);
+        if (input('module')) $settings['module_style'] = CardDesignService::validQrModuleStyle((string)input('module'));
+        if (input('color')) $settings['color'] = CardDesignService::validColor((string)input('color'), $settings['color']);
+        if (input('bg')) $settings['bg'] = CardDesignService::validColor((string)input('bg'), $settings['bg']);
+        [$settings['color'], $settings['bg']] = CardDesignService::qrSafeColors($settings['color'], $settings['bg']);
+        $centerLogo = isset($_GET['logo']) ? (bool)input('logo') : $settings['center_logo'];
+        PdfService::downloadBytes(
+            'qr-' . $biz['slug'] . '.pdf',
+            PdfService::qrPdf($biz, app_url('j/' . $biz['slug']), $settings, $centerLogo ? self::logoFile($biz) : null)
+        );
     }
 
     /** Printable A5 counter stand graphic (print CSS). */

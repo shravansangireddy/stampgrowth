@@ -11,6 +11,107 @@ use App\Core\DB;
  */
 class AnalyticsService
 {
+    /** Statistics periods (20261224i): key => [label, days back]. */
+    public const PERIODS = [
+        '24h' => ['Last 24 hours', 1],
+        '7d' => ['Last 7 days', 7],
+        '30d' => ['Last 30 days', 30],
+        'month' => ['This month', 0], // calendar month to date
+    ];
+
+    public static function validPeriod(?string $period): string
+    {
+        return $period && isset(self::PERIODS[$period]) ? $period : '30d';
+    }
+
+    /** [from, to] datetimes for a period ending now. */
+    public static function periodRange(string $period, ?int $now = null): array
+    {
+        $now ??= time();
+        $to = date('Y-m-d H:i:s', $now);
+        $from = $period === 'month'
+            ? date('Y-m-01 00:00:00', $now)
+            : date('Y-m-d H:i:s', $now - self::PERIODS[self::validPeriod($period)][1] * 86400);
+        return [$from, $to];
+    }
+
+    /**
+     * Pure rate math for the period cards. Retention = share of customers
+     * who were already members before the period and stamped during it.
+     * Redemption = rewards redeemed in period / rewards earned in period
+     * (can exceed 100% when older rewards are claimed; capped for display
+     * only in the view, the raw value is returned here).
+     */
+    public static function periodRates(array $counts): array
+    {
+        $active = (int)($counts['active_customers'] ?? 0);
+        $stamps = (int)($counts['stamps'] ?? 0);
+        $membersBefore = (int)($counts['members_before'] ?? 0);
+        $retained = (int)($counts['retained_customers'] ?? 0);
+        $earned = (int)($counts['rewards_earned'] ?? 0);
+        $redeemed = (int)($counts['rewards_redeemed'] ?? 0);
+        return [
+            'avg_stamps_per_customer' => $active > 0 ? round($stamps / $active, 1) : 0.0,
+            'retention_rate' => $membersBefore > 0 ? round($retained / $membersBefore * 100, 1) : 0.0,
+            'redemption_rate' => $earned > 0 ? round($redeemed / $earned * 100, 1) : 0.0,
+        ];
+    }
+
+    /** Period statistics for one business (tenant-scoped). */
+    public static function periodStats(int $businessId, string $period): array
+    {
+        $period = self::validPeriod($period);
+        [$from, $to] = self::periodRange($period);
+        $counts = [
+            'active_customers' => (int)DB::scalar(
+                'SELECT COUNT(DISTINCT customer_id) FROM stamps WHERE business_id=? AND is_undone=0 AND created_at>=? AND created_at<=?',
+                [$businessId, $from, $to]),
+            'new_customers' => (int)DB::scalar(
+                'SELECT COUNT(*) FROM business_customers WHERE business_id=? AND joined_at>=? AND joined_at<=?',
+                [$businessId, $from, $to]),
+            'stamps' => (int)DB::scalar(
+                'SELECT COALESCE(SUM(quantity),0) FROM stamps WHERE business_id=? AND is_undone=0 AND created_at>=? AND created_at<=?',
+                [$businessId, $from, $to]),
+            'rewards_earned' => (int)DB::scalar(
+                'SELECT COUNT(*) FROM rewards WHERE business_id=? AND created_at>=? AND created_at<=?',
+                [$businessId, $from, $to]),
+            'rewards_redeemed' => (int)DB::scalar(
+                'SELECT COUNT(*) FROM redemptions WHERE business_id=? AND created_at>=? AND created_at<=?',
+                [$businessId, $from, $to]),
+            'members_before' => (int)DB::scalar(
+                'SELECT COUNT(*) FROM business_customers WHERE business_id=? AND joined_at IS NOT NULL AND joined_at<?',
+                [$businessId, $from]),
+            'retained_customers' => (int)DB::scalar(
+                'SELECT COUNT(DISTINCT s.customer_id) FROM stamps s
+                   JOIN business_customers bc ON bc.business_id=s.business_id AND bc.customer_id=s.customer_id
+                  WHERE s.business_id=? AND s.is_undone=0 AND s.created_at>=? AND s.created_at<=?
+                    AND bc.joined_at IS NOT NULL AND bc.joined_at<?',
+                [$businessId, $from, $to, $from]),
+        ];
+        // Stamps over time: hourly buckets for 24h, daily otherwise.
+        if ($period === '24h') {
+            $series = DB::all(
+                "SELECT DATE_FORMAT(created_at,'%Y-%m-%d %H:00') AS bucket, COALESCE(SUM(quantity),0) AS stamps
+                   FROM stamps WHERE business_id=? AND is_undone=0 AND created_at>=? AND created_at<=?
+                  GROUP BY bucket ORDER BY bucket",
+                [$businessId, $from, $to]);
+        } else {
+            $series = DB::all(
+                "SELECT DATE(created_at) AS bucket, COALESCE(SUM(quantity),0) AS stamps
+                   FROM stamps WHERE business_id=? AND is_undone=0 AND created_at>=? AND created_at<=?
+                  GROUP BY bucket ORDER BY bucket",
+                [$businessId, $from, $to]);
+        }
+        return [
+            'period' => $period,
+            'label' => self::PERIODS[$period][0],
+            'from' => $from, 'to' => $to,
+            'counts' => $counts,
+            'rates' => self::periodRates($counts),
+            'series' => $series,
+        ];
+    }
+
     public static function maskEmail(?string $email): ?string
     {
         $email = trim((string)$email);
@@ -60,6 +161,9 @@ class AnalyticsService
             'stamps_month' => (int)DB::scalar('SELECT COALESCE(SUM(quantity),0) FROM stamps WHERE business_id=? AND is_undone=0 AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)', [$bid]),
             'rewards_redeemed' => (int)DB::scalar('SELECT COUNT(*) FROM redemptions WHERE business_id=?', [$bid]),
             'rewards_available' => (int)DB::scalar("SELECT COUNT(*) FROM rewards WHERE business_id=? AND status='available'", [$bid]),
+            'stamps_total' => (int)DB::scalar('SELECT COALESCE(SUM(quantity),0) FROM stamps WHERE business_id=? AND is_undone=0', [$bid]),
+            'returning_customers' => (int)DB::scalar('SELECT COUNT(*) FROM business_customers WHERE business_id=? AND total_visits>=2', [$bid]),
+            'rewards_earned' => (int)DB::scalar('SELECT COUNT(*) FROM rewards WHERE business_id=?', [$bid]),
         ];
         $repeat = DB::one(
             'SELECT COUNT(*) AS total, SUM(CASE WHEN total_visits>=2 THEN 1 ELSE 0 END) AS repeaters FROM business_customers WHERE business_id=?',

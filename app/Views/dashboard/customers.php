@@ -1,7 +1,8 @@
 <div class="d-flex justify-content-between flex-wrap gap-2">
   <h1 class="h3 fw-bold">Customers</h1>
+  <a class="btn btn-outline-primary" href="/dashboard/customers/export.csv">Download customer list (CSV)</a>
   <form method="get" class="d-flex gap-2">
-    <input name="q" value="<?= e($q) ?>" class="form-control" placeholder="Search name, email, phone, tag…">
+    <input name="q" value="<?= e($q) ?>" class="form-control" placeholder="Search name, email, phone, tag…" aria-label="Search name, email, phone, tag">
     <button class="btn btn-outline-primary">Search</button>
   </form>
 </div>
@@ -10,7 +11,14 @@
 <thead><tr><th>Customer</th><th>Contact</th><th>Tags</th><th>Visits</th><th>Stamps</th><th>Rewards</th><th>Last visit</th><th></th></tr></thead><tbody>
 <?php foreach ($customers as $c): ?>
 <tr>
-  <td><strong><?= e($c['name']) ?></strong><?php if ($c['birthday']): ?><div class="small text-muted">🎂 <?= e(date('M j', strtotime($c['birthday']))) ?></div><?php endif; ?></td>
+  <td><strong><?= e($c['name']) ?></strong><?php if ($c['birthday']): ?><div class="small text-muted">🎂 <?= e(date('M j', strtotime($c['birthday']))) ?></div><?php endif; ?>
+    <?php $rev = $reviewLatest[(int)$c['id']] ?? null; if ($rev): ?>
+    <div class="mt-1"><?php if (!empty($rev['clicked_at'])): ?>
+      <span class="badge text-bg-success" title="They opened your Google review link. Google does not report whether they finished a review.">⭐ Review link clicked <?= e(date('M j, Y', strtotime($rev['clicked_at']))) ?></span>
+    <?php elseif (!empty($rev['created_at'])): ?>
+      <span class="badge text-bg-light">⭐ Review asked <?= e(date('M j, Y', strtotime($rev['created_at']))) ?><?= !empty($rev['dismissed_at']) ? ' · dismissed' : '' ?></span>
+    <?php endif; ?></div>
+    <?php endif; ?></td>
   <td class="small"><?= e($c['email']) ?><br><?= e($c['phone']) ?>
     <div class="mt-1"><?php if (empty($c['consent'])): ?><span class="badge text-bg-secondary">🔕 Unsubscribed</span>
     <?php elseif ((int)($c['push_devices'] ?? 0) > 0): ?><span class="badge text-bg-success">🔔 Wallet notifications on · <?= (int)$c['push_devices'] ?> device<?= (int)$c['push_devices'] === 1 ? '' : 's' ?></span>
@@ -27,8 +35,8 @@
     <div class="col-md-6">
       <form method="post" action="/dashboard/customers/<?= (int)$c['id'] ?>">
         <?= csrf_field() ?>
-        <div class="mb-2"><label class="form-label small">Tags (comma separated)</label><input name="tags" class="form-control" value="<?= e($c['tags']) ?>" placeholder="vip, weekend"></div>
-        <div class="mb-2"><label class="form-label small">Notes</label><textarea name="notes" class="form-control" rows="2"><?= e($c['notes']) ?></textarea></div>
+        <div class="mb-2"><label class="form-label small">Tags (comma separated)</label><input name="tags" class="form-control" value="<?= e($c['tags']) ?>" placeholder="vip, weekend" aria-label="Tags (comma separated)"></div>
+        <div class="mb-2"><label class="form-label small">Notes</label><textarea name="notes" class="form-control" rows="2" aria-label="Notes"><?= e($c['notes']) ?></textarea></div>
         <button class="btn btn-primary btn-sm">Save tags &amp; notes</button>
       </form>
     </div>
@@ -37,9 +45,9 @@
         <?= csrf_field() ?>
         <div class="row g-2">
           <div class="col-5"><label class="form-label small">Program</label>
-            <select name="program_id" class="form-select"><?php foreach ($programs as $p): ?><option value="<?= (int)$p['id'] ?>"><?= e($p['name']) ?></option><?php endforeach; ?></select></div>
-          <div class="col-3"><label class="form-label small">Stamps</label><input name="quantity" type="number" min="1" value="1" class="form-control"></div>
-          <div class="col-4"><label class="form-label small">Reason *</label><input name="reason" class="form-control" required placeholder="e.g. Missed stamp yesterday"></div>
+            <select name="program_id" class="form-select" aria-label="Program"><?php foreach ($programs as $p): ?><option value="<?= (int)$p['id'] ?>"><?= e($p['name']) ?></option><?php endforeach; ?></select></div>
+          <div class="col-3"><label class="form-label small">Stamps</label><input name="quantity" type="number" min="1" value="1" class="form-control" aria-label="Stamps"></div>
+          <div class="col-4"><label class="form-label small">Reason *</label><input name="reason" class="form-control" required placeholder="e.g. Missed stamp yesterday" aria-label="Reason"></div>
         </div>
         <button class="btn btn-warning btn-sm mt-2">Manual stamp adjust</button>
         <div class="form-text">Adjustments are audit-logged with your reason.</div>

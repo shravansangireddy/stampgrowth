@@ -88,11 +88,11 @@ $ribbonColors = ['Owner' => '#dc2626', 'Manager' => '#2563eb', 'Staff' => '#0596
       <div class="modal-body">
         <div class="mb-3">
           <label class="form-label">Store name *</label>
-          <input name="name" class="form-control" required maxlength="160" placeholder="e.g. Mochascoops">
+          <input name="name" class="form-control" required maxlength="160" placeholder="e.g. Mochascoops" aria-label="Store name">
         </div>
         <div class="mb-3">
           <label class="form-label">Category</label>
-          <select name="category" class="form-select">
+          <select name="category" class="form-select" aria-label="Category">
             <option>Cafe / Coffee</option><option>Ice cream / Dessert</option><option>Salon / Beauty</option>
             <option>Car wash</option><option>Restaurant</option><option>Retail</option><option>Other</option>
           </select>
@@ -100,7 +100,7 @@ $ribbonColors = ['Owner' => '#dc2626', 'Manager' => '#2563eb', 'Staff' => '#0596
         <div class="row">
           <div class="col-md-5 mb-3">
             <label class="form-label">Stamps for a reward</label>
-            <input name="stamps_required" type="number" min="2" max="50" step="1" value="10" class="form-control" id="stamps-required">
+            <input name="stamps_required" type="number" min="2" max="50" step="1" value="10" class="form-control" id="stamps-required" aria-label="Stamps for a reward">
             <div class="btn-group btn-group-sm mt-2" role="group" aria-label="Stamp presets">
               <?php foreach ([5, 8, 10, 12] as $preset): ?>
                 <button type="button" class="btn btn-outline-secondary" onclick="document.getElementById('stamps-required').value=<?= $preset ?>"><?= $preset ?></button>
@@ -109,7 +109,7 @@ $ribbonColors = ['Owner' => '#dc2626', 'Manager' => '#2563eb', 'Staff' => '#0596
           </div>
           <div class="col-md-7 mb-3">
             <label class="form-label">Reward</label>
-            <input name="reward_description" class="form-control" maxlength="255" placeholder="e.g. Free single scoop">
+            <input name="reward_description" class="form-control" maxlength="255" placeholder="e.g. Free single scoop" aria-label="Reward">
           </div>
         </div>
         <p class="text-muted small mb-0">Starts a 14-day free trial (GROWTH). Add a payment method in Billing — charged only after the trial ends, cancel anytime before then.</p>

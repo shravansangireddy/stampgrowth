@@ -7,7 +7,9 @@ use App\Core\DB;
 use App\Core\View;
 use App\Middleware\Middleware;
 use App\Services\AuditService;
+use App\Services\SupportTicketService;
 use App\Services\MailService;
+use App\Services\AdminReviewsService;
 
 /** Super Admin panel: businesses, plans, coupons, metrics, tickets, settings. */
 class AdminController
@@ -64,6 +66,9 @@ class AdminController
             'title' => 'Super Admin', 'metrics' => $metrics, 'signups' => $signups, 'planMix' => $planMix,
             'recentBusinesses' => DB::all('SELECT b.*, u.email AS owner_email FROM businesses b JOIN users u ON u.id=b.owner_id ORDER BY b.id DESC LIMIT 8'),
             'failedInvoices' => DB::all("SELECT i.*, b.name AS business_name FROM invoices i JOIN businesses b ON b.id=i.business_id WHERE i.status='open' ORDER BY i.id DESC LIMIT 8"),
+            'planBreakdown' => AdminReviewsService::planBreakdown(),
+            'transitions' => AdminReviewsService::transitions(5),
+            'reviewTotals' => AdminReviewsService::platformTotals(),
         ], 'layouts/admin');
     }
 
@@ -71,10 +76,12 @@ class AdminController
     {
         $this->guard();
         $q = trim((string)input('q'));
+        $plan = trim((string)input('plan'));
         $where = '1=1'; $params = [];
+        if ($plan !== '') { $where .= ' AND p.slug=?'; $params[] = $plan; }
         if ($q !== '') { $where .= ' AND (b.name LIKE ? OR b.slug LIKE ? OR u.email LIKE ?)'; $like = "%$q%"; $params = [$like, $like, $like]; }
         $businesses = DB::all(
-            "SELECT b.*, u.email AS owner_email, u.name AS owner_name, p.name AS plan_name, s.status AS sub_status, s.trial_ends_at,
+            "SELECT b.*, u.email AS owner_email, u.name AS owner_name, p.name AS plan_name, p.slug AS plan_slug, s.status AS sub_status, s.trial_ends_at,
                     (SELECT COUNT(*) FROM business_customers bc WHERE bc.business_id=b.id) AS customers,
                     (SELECT COUNT(*) FROM locations l WHERE l.business_id=b.id AND l.is_active=1) AS locations
              FROM businesses b JOIN users u ON u.id=b.owner_id
@@ -83,17 +90,22 @@ class AdminController
              WHERE $where ORDER BY b.id DESC",
             $params
         );
-        View::render('admin/businesses', ['title' => 'Businesses', 'businesses' => $businesses, 'q' => $q], 'layouts/admin');
+        View::render('admin/businesses', ['title' => 'Businesses', 'businesses' => $businesses, 'q' => $q, 'plan' => $plan, 'plans' => DB::all('SELECT slug, name FROM plans ORDER BY sort_order')], 'layouts/admin');
     }
 
     public function businessView(array $params): void
     {
         $this->guard();
         $biz = DB::one('SELECT b.*, u.email AS owner_email, u.name AS owner_name FROM businesses b JOIN users u ON u.id=b.owner_id WHERE b.id=?', [(int)$params['id']]);
-        if (!$biz) { http_response_code(404); echo 'Business not found.'; return; }
+        if (!$biz) { Middleware::notFound('Business not found.'); return; }
+        try {
+            $duplicates = DB::all('SELECT * FROM stripe_duplicate_subscriptions WHERE business_id=? ORDER BY id DESC', [(int)$biz['id']]);
+        } catch (\Throwable $e) { $duplicates = []; }
         View::render('admin/business_view', [
+            'duplicateSubscriptions' => $duplicates,
             'title' => $biz['name'], 'business' => $biz,
-            'subscription' => DB::one('SELECT s.*, p.name AS plan_name FROM subscriptions s JOIN plans p ON p.id=s.plan_id WHERE s.business_id=? ORDER BY s.id DESC LIMIT 1', [(int)$biz['id']]),
+            'reviews' => AdminReviewsService::businessUsage((int)$biz['id']),
+            'subscription' => DB::one('SELECT s.*, p.name AS plan_name, p.slug AS plan_slug FROM subscriptions s JOIN plans p ON p.id=s.plan_id WHERE s.business_id=? ORDER BY s.id DESC LIMIT 1', [(int)$biz['id']]),
             'locations' => DB::all('SELECT * FROM locations WHERE business_id=?', [(int)$biz['id']]),
             'staff' => DB::all('SELECT u.name, u.email, bu.role FROM business_users bu JOIN users u ON u.id=bu.user_id WHERE bu.business_id=?', [(int)$biz['id']]),
             'invoices' => DB::all('SELECT * FROM invoices WHERE business_id=? ORDER BY id DESC LIMIT 10', [(int)$biz['id']]),
@@ -104,6 +116,51 @@ class AdminController
                 'rewards' => (int)DB::scalar('SELECT COUNT(*) FROM redemptions WHERE business_id=?', [(int)$biz['id']]),
             ],
         ], 'layouts/admin');
+    }
+
+    /**
+     * Reviews tracking (20261220e): plan breakdown, plan moves, platform
+     * review totals with API cost exposure, and the per-business list.
+     * Defaults to REVIEWS because that's the plan with no other home in the
+     * admin; ?plan=all shows everyone.
+     */
+    public function reviews(): void
+    {
+        $this->guard();
+        [$plan, $q, $status, $sort] = $this->reviewFilters();
+        View::render('admin/reviews', [
+            'title' => 'Reviews plans & usage',
+            'breakdown' => AdminReviewsService::planBreakdown(),
+            'transitions' => AdminReviewsService::transitions(),
+            'totals' => AdminReviewsService::platformTotals(),
+            'rows' => AdminReviewsService::businesses($plan, $q, $status, $sort),
+            'plan' => $plan, 'q' => $q, 'status' => $status, 'sort' => $sort,
+            'plans' => DB::all('SELECT slug, name FROM plans ORDER BY sort_order'),
+        ], 'layouts/admin');
+    }
+
+    public function reviewsCsv(): void
+    {
+        $this->guard();
+        [$plan, $q, $status, $sort] = $this->reviewFilters();
+        $rows = AdminReviewsService::businesses($plan, $q, $status, $sort);
+        header('Content-Type: text/csv; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="reviews-businesses-' . date('Y-m-d') . '.csv"');
+        $out = fopen('php://output', 'w');
+        foreach (AdminReviewsService::csvCells($rows) as $cells) {
+            fputcsv($out, array_map(fn($c) => \App\Services\ReviewAnalyticsService::csvCell($c), $cells), ',', '"', '');
+        }
+        fclose($out);
+    }
+
+    private function reviewFilters(): array
+    {
+        $plan = trim((string)input('plan', 'reviews'));
+        $status = trim((string)input('status'));
+        if (!in_array($status, ['', 'trialing', 'active', 'past_due', 'read_only', 'canceled'], true)) $status = '';
+        $sort = trim((string)input('sort', 'newest'));
+        if (!isset(AdminReviewsService::SORTS[$sort])) $sort = 'newest';
+        return [$plan, trim((string)input('q')), $status, $sort];
     }
 
     /** Super admin: edit a business program's stamps-required (2-50). */
@@ -142,6 +199,33 @@ class AdminController
         AuditService::log('admin.business_' . $newStatus, (int)$biz['id'], 'business', (int)$biz['id']);
         flash('success', $biz['name'] . ' is now ' . $newStatus . '.');
         redirect('/admin/businesses/' . $biz['id']);
+    }
+
+    /**
+     * Super Admin Site Audit switch (20261227b): enable/disable per
+     * business, default off. Explicit enabled=1/0 from the form so a
+     * double-submit cannot flip it twice. Owner/staff can never reach
+     * this: guard() is super_admin only. Audited like suspend.
+     */
+    public function businessSiteAuditToggle(array $params): void
+    {
+        Csrf::guard();
+        $this->guard();
+        $biz = DB::one('SELECT * FROM businesses WHERE id=?', [(int)$params['id']]);
+        $back = input('return_to') === 'list' ? '/admin/businesses' : '/admin/businesses/' . (int)$params['id'];
+        if (!$biz) redirect('/admin/businesses');
+        $enabled = input('enabled') === '1' ? 1 : 0;
+        try {
+            DB::update('businesses', ['site_audit_enabled' => $enabled], 'id=?', [(int)$biz['id']]);
+        } catch (\Throwable $e) {
+            flash('danger', 'Site Audit switch not saved — migration 022 may not have run yet.');
+            redirect($back);
+        }
+        AuditService::log($enabled ? 'admin.site_audit_enabled' : 'admin.site_audit_disabled',
+            (int)$biz['id'], 'business', (int)$biz['id'], ['site_audit_enabled' => $enabled]);
+        flash('success', 'Site Audit is now ' . ($enabled ? 'enabled' : 'disabled') . ' for ' . $biz['name']
+            . ($enabled ? '. The owner also needs an active or trialing subscription to use it.' : '.'));
+        redirect($back);
     }
 
     public function extendTrial(array $params): void
@@ -221,14 +305,26 @@ class AdminController
             'is_active' => input('is_active') ? 1 : 0,
         ], 'id=?', [$planId]);
         foreach ((array)($_POST['features'] ?? []) as $key => $value) {
+            // ai_reply_drafts holds a monthly allowance, not a boolean, and
+            // it has its own number field below. Treating it as a checkbox
+            // here quietly turned 50 drafts into 1 on every plan save.
+            if ($key === 'ai_reply_drafts') continue;
             DB::query(
                 'INSERT INTO plan_features (plan_id, feature_key, feature_value) VALUES (?,?,?)
                  ON DUPLICATE KEY UPDATE feature_value=VALUES(feature_value)',
                 [$planId, $key, $value ? '1' : '0']
             );
         }
+        if (isset($_POST['ai_reply_drafts'])) {
+            DB::query(
+                'INSERT INTO plan_features (plan_id, feature_key, feature_value, label) VALUES (?,?,?,?)
+                 ON DUPLICATE KEY UPDATE feature_value=VALUES(feature_value)',
+                [$planId, 'ai_reply_drafts', (string)max(0, min(100000, int_input('ai_reply_drafts'))),
+                 'AI reply drafts per month']
+            );
+        }
         // Unchecked checkboxes are absent from POST: turn known flags off.
-        $known = ['unlimited_stamps','basic_stats','notifications','program_changes','google_maps','role_control','advanced_stats','email_campaigns','geofence','priority_support','api_access','custom_branding'];
+        $known = ['unlimited_stamps','basic_stats','notifications','program_changes','google_maps','role_control','advanced_stats','email_campaigns','geofence','priority_support','api_access','custom_branding','automations','retention_dashboard','review_alerts','review_monitoring','loyalty_program','review_collection','review_analytics'];
         foreach ($known as $key) {
             if (!isset($_POST['features'][$key])) {
                 DB::query('UPDATE plan_features SET feature_value=\'0\' WHERE plan_id=? AND feature_key=?', [$planId, $key]);
@@ -308,17 +404,32 @@ class AdminController
     public function tickets(): void
     {
         $this->guard();
-        $tickets = DB::all(
-            "SELECT t.*, b.name AS business_name, u.name AS user_name, p.slug AS plan_slug
-             FROM support_tickets t
-             LEFT JOIN businesses b ON b.id=t.business_id
-             JOIN users u ON u.id=t.user_id
-             LEFT JOIN subscriptions s ON s.id=(SELECT MAX(id) FROM subscriptions WHERE business_id=t.business_id)
-             LEFT JOIN plans p ON p.id=s.plan_id
-             ORDER BY (t.status='closed') ASC, (p.slug='premium') DESC,
-                      FIELD(t.priority,'urgent','high','normal','low'), t.created_at ASC"
-        );
-        View::render('admin/tickets', ['title' => 'Support tickets', 'tickets' => $tickets], 'layouts/admin');
+        $status = in_array(input('status'), ['open', 'pending', 'closed'], true) ? input('status') : '';
+        $category = isset(SupportTicketService::CATEGORIES[(string)input('category')]) ? (string)input('category') : '';
+        $where = '1=1'; $params = [];
+        if ($status !== '') { $where .= ' AND t.status=?'; $params[] = $status; }
+        if ($category !== '') { $where .= ' AND t.category=?'; $params[] = $category; }
+        try {
+            $tickets = DB::all(
+                "SELECT t.*, b.name AS business_name, u.name AS user_name, p.slug AS plan_slug
+                 FROM support_tickets t
+                 LEFT JOIN businesses b ON b.id=t.business_id
+                 JOIN users u ON u.id=t.user_id
+                 LEFT JOIN subscriptions s ON s.id=(SELECT MAX(id) FROM subscriptions WHERE business_id=t.business_id)
+                 LEFT JOIN plans p ON p.id=s.plan_id
+                 WHERE $where
+                 ORDER BY (t.status='closed') ASC, (p.slug='premium') DESC,
+                          FIELD(t.priority,'urgent','high','normal','low'), t.created_at ASC",
+                $params
+            );
+        } catch (\Throwable $e) {
+            $tickets = []; // pre-migration 020 category filter
+        }
+        View::render('admin/tickets', [
+            'title' => 'Support tickets', 'tickets' => $tickets,
+            'status' => $status, 'category' => $category,
+            'categories' => SupportTicketService::CATEGORIES,
+        ], 'layouts/admin');
     }
 
     public function ticketView(array $params): void
@@ -329,9 +440,9 @@ class AdminController
              FROM support_tickets t LEFT JOIN businesses b ON b.id=t.business_id JOIN users u ON u.id=t.user_id WHERE t.id=?',
             [(int)$params['id']]
         );
-        if (!$ticket) { http_response_code(404); echo 'Ticket not found.'; return; }
+        if (!$ticket) { Middleware::notFound('Ticket not found.'); return; }
         View::render('admin/ticket_view', [
-            'title' => 'Ticket #' . $ticket['id'], 'ticket' => $ticket,
+            'title' => 'Ticket ' . SupportTicketService::number($ticket), 'ticket' => $ticket,
             'messages' => DB::all('SELECT tm.*, u.name FROM ticket_messages tm JOIN users u ON u.id=tm.user_id WHERE tm.ticket_id=? ORDER BY tm.id', [(int)$ticket['id']]),
         ], 'layouts/admin');
     }

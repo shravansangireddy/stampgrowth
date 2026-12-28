@@ -9,13 +9,19 @@ use App\Services\AuditService;
 use App\Services\MailService;
 use App\Services\TotpService;
 use App\Services\CrmService;
+use App\Services\StaffInviteService;
 
 class AuthController
 {
     public function loginForm(): void
     {
         if (Auth::check()) redirect($this->homeFor(Auth::role()));
-        View::render('auth/login', ['title' => 'Log in — StampGrowth']);
+        // 20261224b: a failed login returns here with its error tied to the
+        // form (and the email/business code kept, never the password/PIN)
+        // instead of a detached flash banner.
+        $loginError = $_SESSION['_login_error'] ?? null;
+        unset($_SESSION['_login_error']);
+        View::render('auth/login', ['title' => 'Log in — StampGrowth', 'loginError' => $loginError]);
     }
 
     public function login(): void
@@ -24,13 +30,17 @@ class AuthController
         $email = strtolower(trim((string)input('email')));
         $password = (string)input('password');
         if (Auth::throttled($email)) {
-            flash('danger', 'Too many failed attempts. Please wait 15 minutes and try again.');
+            $_SESSION['_login_error'] = ['tab' => 'email', 'email' => $email,
+                'message' => 'Too many failed attempts. Please wait 15 minutes and try again.'];
             redirect('/login');
         }
         $user = DB::one('SELECT u.*, r.slug AS role_slug FROM users u JOIN roles r ON r.id=u.role_id WHERE u.email=? AND u.is_active=1', [$email]);
         if (!$user || !$user['password_hash'] || !password_verify($password, $user['password_hash'])) {
             Auth::recordAttempt($email, false);
-            flash('danger', 'Invalid email or password.');
+            // Generic wording on purpose: never reveal whether the email
+            // exists. The email is kept so it need not be retyped.
+            $_SESSION['_login_error'] = ['tab' => 'email', 'email' => $email,
+                'message' => 'Invalid email or password. Check both and try again.'];
             redirect('/login');
         }
         if (!empty($user['totp_enabled']) && $user['totp_secret']) {
@@ -76,7 +86,8 @@ class AuthController
         $pin = trim((string)input('pin'));
         $throttleKey = 'pin:' . $code;
         if (Auth::throttled($throttleKey)) {
-            flash('danger', 'Too many failed PIN attempts. Please wait 15 minutes.');
+            $_SESSION['_login_error'] = ['tab' => 'pin', 'business_code' => $code,
+                'message' => 'Too many failed PIN attempts. Please wait 15 minutes.'];
             redirect('/login');
         }
         $business = DB::one('SELECT * FROM businesses WHERE business_code=? AND status=\'active\'', [$code]);
@@ -94,7 +105,8 @@ class AuthController
         }
         if (!$matched) {
             Auth::recordAttempt($throttleKey, false);
-            flash('danger', 'Invalid business code or PIN.');
+            $_SESSION['_login_error'] = ['tab' => 'pin', 'business_code' => $code,
+                'message' => 'Invalid business code or PIN. Check both and try again.'];
             redirect('/login');
         }
         Auth::recordAttempt($throttleKey, true);
@@ -102,6 +114,37 @@ class AuthController
         $_SESSION['_ga_event'] = ['name' => 'login', 'params' => ['method' => 'staff_pin']];
         Auth::setActiveBusiness((int)$business['id']);
         AuditService::log('user.login_pin', (int)$business['id'], 'user', (int)$matched['id']);
+        redirect('/staff');
+    }
+
+    /** Public staff-invite accept page (link emailed by the owner). */
+    public function staffInviteForm(array $params): void
+    {
+        $invite = StaffInviteService::findByToken((string)$params['token']);
+        View::render('auth/staff_invite', [
+            'title' => 'Accept staff invitation — StampGrowth',
+            'invite' => $invite, 'token' => (string)$params['token'],
+            'error' => $_SESSION['_invite_error'] ?? null,
+        ]);
+        unset($_SESSION['_invite_error']);
+    }
+
+    public function staffInviteAccept(array $params): void
+    {
+        Csrf::guard();
+        $invite = StaffInviteService::findByToken((string)$params['token']);
+        if (!$invite) {
+            $_SESSION['_invite_error'] = 'This invitation link is no longer valid. Ask the owner to resend it.';
+            redirect('/staff/invite/' . $params['token']);
+        }
+        try {
+            $user = StaffInviteService::accept($invite, (string)input('password'), trim((string)input('pin')));
+        } catch (\RuntimeException $e) {
+            $_SESSION['_invite_error'] = $e->getMessage();
+            redirect('/staff/invite/' . $params['token']);
+        }
+        Auth::login($user);
+        flash('success', 'Welcome to ' . $invite['business_name'] . '. You are signed in.');
         redirect('/staff');
     }
 
@@ -115,7 +158,12 @@ class AuthController
 
     public function signupForm(): void
     {
-        View::render('auth/signup', ['title' => 'Start Your 14-Day Free Trial | StampGrowth', 'metaDescription' => 'Set up a digital stamp card for your shop in minutes. $0 today, charged only if you stay past the 14-day trial. Cancel anytime.']);
+        // 20261224c: recap the selected plan + interval + price on signup.
+        $wanted = strtolower(trim((string)($_GET['plan'] ?? 'growth')));
+        $selectedPlan = null;
+        try { $selectedPlan = DB::one('SELECT * FROM plans WHERE slug=? AND is_active=1', [$wanted]); }
+        catch (\Throwable $e) { /* signup must render without DB */ }
+        View::render('auth/signup', ['title' => 'Start Your 14-Day Free Trial | StampGrowth', 'metaDescription' => 'Set up a digital stamp card for your shop in minutes. $0 today, charged only if you stay past the 14-day trial. Cancel anytime.', 'selectedPlan' => $selectedPlan]);
     }
 
     /** Step 1 of onboarding: create the owner account, then continue the wizard. */
@@ -151,13 +199,16 @@ class AuthController
             'name' => $name, 'email' => $email, 'phone' => trim((string)input('phone')) ?: null,
             'source' => $refCode ? 'referral' : 'signup', 'status' => 'lead',
         ]);
-        $_SESSION['onboarding'] = ['step' => 2, 'plan' => input('plan') ?: 'growth',
+        // Validate against active plans, so reviews (20261220e) and any
+        // future plan work without another hard-coded list.
+        $wanted = strtolower(trim((string)(input('plan') ?: 'growth')));
+        $planRow = null;
+        try { $planRow = DB::one('SELECT slug FROM plans WHERE slug=? AND is_active=1', [$wanted]); } catch (\Throwable $e) {}
+        $planSlug = $planRow ? (string)$planRow['slug'] : 'growth';
+        $_SESSION['onboarding'] = ['step' => 2, 'plan' => $planSlug,
             'interval' => \App\Services\CardDesignService::normalizeInterval((string)input('interval'))];
         AuditService::log('user.signup', null, 'user', $userId);
-        $gaPlan = (string)(input('plan') ?: 'growth');
-        $_SESSION['_ga_event'] = ['name' => 'signup_complete', 'params' => [
-            'plan' => in_array($gaPlan, ['lite', 'growth', 'premium'], true) ? $gaPlan : 'growth',
-        ]];
+        $_SESSION['_ga_event'] = ['name' => 'signup_complete', 'params' => ['plan' => $planSlug]];
         redirect('/onboarding');
     }
 
@@ -223,7 +274,13 @@ class AuthController
     // ---------- Customer passwordless (OTP + magic link) ----------
     public function customerLoginForm(): void
     {
-        View::render('auth/customer_login', ['title' => 'Customer log in', 'email' => $_SESSION['otp_email'] ?? '']);
+        $customerError = $_SESSION['_customer_login_error'] ?? null;
+        unset($_SESSION['_customer_login_error']);
+        View::render('auth/customer_login', [
+            'title' => 'Customer login — StampGrowth',
+            'email' => $customerError['email'] ?? ($_SESSION['otp_email'] ?? ''),
+            'customerError' => $customerError,
+        ]);
     }
 
     /**
@@ -246,7 +303,8 @@ class AuthController
         $email = strtolower(trim((string)input('email', '')));
         if ($email === '') $email = strtolower(trim((string)($_SESSION['otp_email'] ?? '')));
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            flash('danger', 'Please enter a valid email address.');
+            $_SESSION['_customer_login_error'] = ['email' => $email,
+                'message' => 'Please enter a valid email address, like you@example.com.'];
             redirect('/customer/login');
         }
         $_SESSION['otp_email'] = $email;
@@ -310,9 +368,11 @@ class AuthController
             if ($last) $cooldown = max(0, 45 - (time() - strtotime((string)$last)));
         }
         [$from] = MailService::sender();
+        $otpError = $_SESSION['_otp_error'] ?? null;
+        unset($_SESSION['_otp_error']);
         View::render('auth/customer_verify', [
-            'title' => 'Enter your code', 'email' => $email,
-            'cooldown' => $cooldown, 'from' => $from,
+            'title' => 'Enter your code — StampGrowth', 'email' => $email,
+            'cooldown' => $cooldown, 'from' => $from, 'otpError' => $otpError,
         ]);
     }
 
@@ -330,11 +390,11 @@ class AuthController
             [$email]
         );
         if (!$rows) {
-            flash('danger', 'That code has expired, or there isn\'t a current code for ' . $email . '. Tap "Resend code" and we\'ll email a fresh one.');
+            $_SESSION['_otp_error'] = 'That code has expired, or there isn\'t a current code for ' . $email . '. Tap "Resend code" and we\'ll email a fresh one.';
             redirect('/customer/login/verify');
         }
         if ((int)$rows[0]['attempts'] >= 5) {
-            flash('danger', 'Too many incorrect tries for this code. Tap "Resend code" to get a fresh one.');
+            $_SESSION['_otp_error'] = 'Too many incorrect tries for this code. Tap "Resend code" to get a fresh one.';
             redirect('/customer/login/verify');
         }
         $match = null;
@@ -343,7 +403,7 @@ class AuthController
         }
         if (!$match) {
             DB::query('UPDATE otp_codes SET attempts=attempts+1 WHERE id=?', [(int)$rows[0]['id']]);
-            flash('danger', 'That code doesn\'t match. Check the digits in the newest email from us, or tap "Resend code".');
+            $_SESSION['_otp_error'] = 'That code doesn\'t match. Check the 6 numbers in the newest email from us, or tap "Resend code".';
             redirect('/customer/login/verify');
         }
         DB::query("UPDATE otp_codes SET used_at=NOW() WHERE email=? AND purpose IN ('login','magic_link') AND used_at IS NULL", [$email]);
@@ -361,7 +421,7 @@ class AuthController
             [$email, hash('sha256', $token)]
         );
         if (!$row) {
-            flash('danger', 'That magic link is invalid or has expired.');
+            $_SESSION['_customer_login_error'] = ['email' => $email, 'message' => 'That magic link is invalid or has expired. Enter your email and we will send a fresh code.'];
             redirect('/customer/login');
         }
         DB::update('otp_codes', ['used_at' => date('Y-m-d H:i:s')], 'id=?', [(int)$row['id']]);

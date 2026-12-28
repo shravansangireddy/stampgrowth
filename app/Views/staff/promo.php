@@ -1,4 +1,4 @@
-<h1 class="h4 fw-bold">🎟️ Redeem promo code</h1>
+<h1 class="h4 fw-bold"><span aria-hidden="true">🎟️</span> Redeem promo code</h1>
 <p class="text-muted">Win-back codes (WB-XXXXXX) are one-time. The customer chooses:
 their reward 2 stamps early, or the discount % off this order.</p>
 <?php if (!empty($result)): ?>
@@ -7,7 +7,7 @@ their reward 2 stamps early, or the discount % off this order.</p>
 <div class="card border-0 shadow-sm"><div class="card-body">
   <form method="get" action="/staff/promo" class="d-flex gap-2">
     <input name="code" class="form-control form-control-lg text-uppercase" placeholder="WB-ABC234"
-           value="<?= e($promoCode) ?>" autofocus>
+           value="<?= e($promoCode) ?>" autofocus aria-label="WB-ABC234">
     <button class="btn btn-primary btn-lg">Look up</button>
   </form>
   <?php if ($promoCode !== '' && !$promo): ?>

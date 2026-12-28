@@ -1212,7 +1212,7 @@ class WinbackService
                 AuditService::log('sms.opted_in', null, 'customer', $cid, ['from' => $normalized]);
                 $reply = 'You are opted back in to loyalty texts. Reply STOP to opt out, HELP for help.';
             } elseif ($keyword === 'help') {
-                $reply = 'LoyaltyStamp: loyalty card updates from your favourite shops. '
+                $reply = 'StampGrowth: loyalty card updates from your favorite shops. '
                     . 'Msg & data rates may apply. Reply STOP to opt out.';
             }
             if ($reply !== null) {

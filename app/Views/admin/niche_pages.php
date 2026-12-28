@@ -1,4 +1,4 @@
-<h1 class="h3 fw-bold">🎯 Niche landing pages</h1>
+<h1 class="h3 fw-bold"><span aria-hidden="true">🎯</span> Niche landing pages</h1>
 <p class="text-muted">DB-driven pages at <code>/for/{slug}</code> (ice-cream, coffee, salons…), linked from the footer and features page.</p>
 <div class="row g-3">
 <div class="col-lg-7"><div class="card border-0 shadow-sm"><div class="card-body">
@@ -23,30 +23,30 @@
   <form method="post" action="/admin/niche-pages">
     <?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)($edit['id'] ?? 0) ?>">
     <div class="mb-2"><label class="form-label small">Slug</label>
-      <input name="slug" class="form-control" value="<?= e($edit['slug'] ?? '') ?>" placeholder="ice-cream"></div>
+      <input name="slug" class="form-control" value="<?= e($edit['slug'] ?? '') ?>" placeholder="ice-cream" aria-label="Slug"></div>
     <div class="mb-2"><label class="form-label small">Title (SEO)</label>
-      <input name="title" class="form-control" value="<?= e($edit['title'] ?? '') ?>" required></div>
+      <input name="title" class="form-control" value="<?= e($edit['title'] ?? '') ?>" required aria-label="Title (SEO)"></div>
     <div class="mb-2"><label class="form-label small">Headline</label>
-      <input name="headline" class="form-control" value="<?= e($edit['headline'] ?? '') ?>" required></div>
+      <input name="headline" class="form-control" value="<?= e($edit['headline'] ?? '') ?>" required aria-label="Headline"></div>
     <div class="mb-2"><label class="form-label small">Subheadline</label>
-      <textarea name="subheadline" class="form-control" rows="2"><?= e($edit['subheadline'] ?? '') ?></textarea></div>
+      <textarea name="subheadline" class="form-control" rows="2" aria-label="Subheadline"><?= e($edit['subheadline'] ?? '') ?></textarea></div>
     <div class="mb-2"><label class="form-label small">Copy (HTML allowed)</label>
-      <textarea name="copy_html" class="form-control" rows="5"><?= e($edit['copy_html'] ?? '') ?></textarea></div>
+      <textarea name="copy_html" class="form-control" rows="5" aria-label="Copy (HTML allowed)"><?= e($edit['copy_html'] ?? '') ?></textarea></div>
     <div class="mb-2"><label class="form-label small">Image URL</label>
-      <input name="image_url" class="form-control" value="<?= e($edit['image_url'] ?? '') ?>"></div>
+      <input name="image_url" class="form-control" value="<?= e($edit['image_url'] ?? '') ?>" aria-label="Image URL"></div>
     <div class="row g-2">
       <div class="col-6"><label class="form-label small">Testimonial name</label>
-        <input name="testimonial_name" class="form-control" value="<?= e($edit['testimonial_name'] ?? '') ?>"></div>
+        <input name="testimonial_name" class="form-control" value="<?= e($edit['testimonial_name'] ?? '') ?>" aria-label="Testimonial name"></div>
       <div class="col-6"><label class="form-label small">Testimonial business</label>
-        <input name="testimonial_business" class="form-control" value="<?= e($edit['testimonial_business'] ?? '') ?>"></div>
+        <input name="testimonial_business" class="form-control" value="<?= e($edit['testimonial_business'] ?? '') ?>" aria-label="Testimonial business"></div>
     </div>
     <div class="mb-2 mt-2"><label class="form-label small">Testimonial quote</label>
-      <textarea name="testimonial_quote" class="form-control" rows="2"><?= e($edit['testimonial_quote'] ?? '') ?></textarea></div>
+      <textarea name="testimonial_quote" class="form-control" rows="2" aria-label="Testimonial quote"><?= e($edit['testimonial_quote'] ?? '') ?></textarea></div>
     <div class="row g-2">
       <div class="col-6"><label class="form-label small">CTA text</label>
-        <input name="cta_text" class="form-control" value="<?= e($edit['cta_text'] ?? 'Start your free trial') ?>"></div>
+        <input name="cta_text" class="form-control" value="<?= e($edit['cta_text'] ?? 'Start your free trial') ?>" aria-label="CTA text"></div>
       <div class="col-3"><label class="form-label small">Sort</label>
-        <input name="sort_order" type="number" class="form-control" value="<?= (int)($edit['sort_order'] ?? 0) ?>"></div>
+        <input name="sort_order" type="number" class="form-control" value="<?= (int)($edit['sort_order'] ?? 0) ?>" aria-label="Sort"></div>
       <div class="col-3 form-check align-self-end pb-2">
         <input class="form-check-input" type="checkbox" name="is_active" value="1" id="niche-active" <?= !isset($edit['is_active']) || $edit['is_active'] ? 'checked' : '' ?>>
         <label class="form-check-label" for="niche-active">Active</label></div>

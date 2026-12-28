@@ -8,7 +8,7 @@ $statusBadge = [
     'revoked' => ['danger', 'Revoked'],
 ];
 ?>
-<h1 class="h3 fw-bold">🎁 Referral bonuses</h1>
+<h1 class="h3 fw-bold"><span aria-hidden="true">🎁</span> Referral bonuses</h1>
 <p class="text-muted">Referrer earns <strong>6 months free</strong> after the referred business's first package
 payment; referred business gets <strong>1 month free</strong> as a 30-day trial extension.
 Credits expire 24 months after earning. Adjust/revoke/apply actions are audit-logged.</p>
@@ -47,8 +47,8 @@ Credits expire 24 months after earning. Adjust/revoke/apply actions are audit-lo
       <td>
         <form method="post" action="/admin/referrals/<?= (int)$row['id'] ?>/adjust" class="d-flex gap-1 mb-1">
           <?= csrf_field() ?>
-          <input name="delta_months" type="number" min="-24" max="24" class="form-control form-control-sm" placeholder="+/- mo" style="width:80px" required>
-          <input name="note" class="form-control form-control-sm" placeholder="Reason">
+          <input name="delta_months" type="number" min="-24" max="24" class="form-control form-control-sm" placeholder="+/- mo" style="width:80px" required aria-label="+/- mo">
+          <input name="note" class="form-control form-control-sm" placeholder="Reason" aria-label="Reason">
           <button class="btn btn-sm btn-outline-primary">Adjust</button>
         </form>
         <div class="d-flex gap-1">

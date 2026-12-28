@@ -30,8 +30,8 @@ if (preg_match('#^/(b|j)/#', $seoPath)) $seoNoindex = true;
 
 $seoLabels = [
     '/features' => 'Features', '/pricing' => 'Pricing',
-    '/referral-program' => 'Referral program', '/google-maps' => 'Google Maps',
-    '/faq' => 'FAQ', '/contact' => 'Contact', '/signup' => 'Start free trial',
+    '/referral-program' => 'Referral program', '/google-maps' => 'Google Maps', '/google-reviews' => 'Google reviews plan', '/review-kits' => 'NFC and QR review kits',
+    '/faq' => 'FAQ', '/about' => 'About', '/contact' => 'Contact', '/signup' => 'Start free trial',
     '/terms' => 'Terms', '/privacy' => 'Privacy', '/api-docs' => 'API', '/mcp-docs' => 'AI assistant (MCP)',
     '/compare' => 'Compare',
 ];
@@ -46,11 +46,35 @@ if ($seoPath !== '/') {
     $seoCrumbs[] = [$seoLabels[$seoPath] ?? trim(preg_replace('/\s*[—|]\s*StampGrowth.*$/u', '', $seoTitle)), $seoCanonical];
 }
 
+// Social profiles that actually exist (build 20261224a); the one list in
+// partials/social_links.php feeds footer, contact page and sameAs alike.
+$socialUrlsOnly = true;
+require __DIR__ . '/social_links.php';
 $seoOrg = [
     '@type' => 'Organization', '@id' => app_url('') . '#organization',
     'name' => 'StampGrowth', 'url' => rtrim(app_url(''), '/') . '/',
     'logo' => app_url('assets/brand/stampgrowth-logo.png'),
     'email' => 'stampgrowth@gmail.com',
+    // Twilio number supplied by Kalyani 2026-12-28 ("add phone twilio").
+    'telephone' => '+1-737-232-4091',
+    'parentOrganization' => ['@type' => 'Organization', 'name' => 'VYOM LLC'],
+    'areaServed' => ['@type' => 'Country', 'name' => 'United States'],
+    'contactPoint' => [
+        '@type' => 'ContactPoint', 'contactType' => 'customer support',
+        'email' => 'stampgrowth@gmail.com', 'telephone' => '+1-737-232-4091',
+        'url' => app_url('contact'),
+        'availableLanguage' => 'en',
+    ],
+    // Address supplied by Kalyani 2026-12-28.
+    'address' => [
+        '@type' => 'PostalAddress',
+        'streetAddress' => '7157 Bentz St',
+        'addressLocality' => 'Charlotte',
+        'addressRegion' => 'NC',
+        'postalCode' => '28269',
+        'addressCountry' => 'US',
+    ],
+    'sameAs' => array_column($socialLinks, 'url'),
     'description' => 'Digital stamp and loyalty cards for independent shops, with QR joining, milestone alerts and automated win-back campaigns.',
 ];
 $seoGraph = [$seoOrg, [
@@ -64,13 +88,13 @@ if (!$seoNoindex) {
         'name' => 'StampGrowth', 'applicationCategory' => 'BusinessApplication',
         'applicationSubCategory' => 'Loyalty program software', 'operatingSystem' => 'Web',
         'url' => rtrim(app_url(''), '/') . '/',
-        'description' => 'Digital stamp cards customers join by QR in about 10 seconds, with no app download. Milestone push alerts, a 30-day win-back sequence, Google review routing and a referral program.',
+        'description' => 'Digital stamp cards customers join by QR in about 10 seconds, with no app download. Milestone push alerts, a 30-day win-back sequence, Google review requests and a referral program.',
         'featureList' => ['QR stamp cards', 'No-app customer cards', 'Milestone notifications',
-            '30-day win-back automation', 'Google review routing', 'Referral bonuses',
+            '30-day win-back automation', 'Google review requests', 'Referral bonuses',
             'Multiple stores', 'Card designer', 'Campaigns', 'API'],
         'offers' => [
             '@type' => 'AggregateOffer', 'priceCurrency' => 'USD',
-            'lowPrice' => '9.99', 'highPrice' => '79.99', 'offerCount' => 3,
+            'lowPrice' => '9.99', 'highPrice' => '79.99', 'offerCount' => 4,
             'url' => app_url('pricing'),
         ],
         'publisher' => ['@id' => app_url('') . '#organization'],

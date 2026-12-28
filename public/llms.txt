@@ -1,0 +1,33 @@
+# StampGrowth
+
+> Digital stamp cards and Google review tools for independent local shops. Customers join by QR scan and collect stamps on a mobile web card — no app to download. Operated by VYOM LLC, 7157 Bentz St, Charlotte, NC 28269. Contact: stampgrowth@gmail.com, +1-737-232-4091 (SMS is Twilio-trial limited to verified numbers; email is the reliable route).
+
+## Plans (actual monthly prices, USD, 14-day card-upfront trial)
+
+- REVIEWS $24.99/month — Google review QR, posters, NFC instructions, private feedback and review analytics for one location. Loyalty features locked.
+- LITE $9.99/month — Digital stamp cards, QR joining, staff PIN app, customer CSV export.
+- GROWTH $29.99/month — Everything in LITE plus campaigns, automations, 30-day win-back, review monitoring and AI drafts when Google approves access.
+- PREMIUM $79.99/month — Everything in GROWTH plus API, MCP server access and higher limits.
+
+## Key pages
+
+- [Pricing](https://stampgrowth.com/pricing): plan prices and what each plan includes
+- [Features](https://stampgrowth.com/features): 86 merchant features
+- [Google Reviews plan](https://stampgrowth.com/google-reviews): REVIEWS plan, $24.99/month, no hardware required
+- [Website Site Audit](https://stampgrowth.com/site-audit): crawl up to 25 pages, 0-100 health score; subscribed members, enabled on request
+- [Review kits](https://stampgrowth.com/review-kits): NFC and QR review kits (order requests, not instant checkout)
+- [FAQ](https://stampgrowth.com/faq): trials, stamps, billing, cancellation
+- [About](https://stampgrowth.com/about): what StampGrowth is and who operates it
+- [Contact](https://stampgrowth.com/contact): message the team, usually a reply within one business day
+- [MCP docs](https://stampgrowth.com/mcp-docs): read-only MCP server for PREMIUM shops
+- [API docs](https://stampgrowth.com/api-docs): REST API, included with PREMIUM
+
+## Honest limits (what is still in setup)
+
+- Apple and Google Wallet pass signing is in demo mode; the customer card lives as a mobile web card today.
+- SMS is Twilio-trial limited to verified numbers; customers join with an email code.
+- Google review monitoring and AI reply drafts are built but switched off until Google approves API access.
+- Website Site Audit is for subscribed members on every plan, enabled by our team on request (off by default).
+- No POS sync: stamps are added with the staff PIN app or customer QR.
+
+Content-Signal: search=yes, ai-train=no

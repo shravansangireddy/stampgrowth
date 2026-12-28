@@ -49,7 +49,7 @@ class CaseStudyService
     public static function summaryText(array $business, array $m): string
     {
         return sprintf(
-            "%s joined LoyaltyStamp to replace paper punch cards with a phone-friendly stamp card. "
+            "%s joined StampGrowth to replace paper punch cards with a phone-friendly stamp card. "
             . "In the last 30 days, %d customers were active and the repeat-visit rate reached %s%% "
             . "(%s points vs their first 30 days). Customers have collected %d stamps and redeemed %d rewards so far, "
             . "averaging %s visits each in the last month.",

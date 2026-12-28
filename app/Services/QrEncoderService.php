@@ -77,7 +77,7 @@ class QrEncoderService
      * Render PNG bytes with GD. $logoPath (local file) is composited in the
      * centre on a white plate when $centerLogo is true.
      */
-    public static function png(string $data, int $size = 720, string $fg = '#111827', string $bg = '#ffffff', ?string $logoPath = null): ?string
+    public static function png(string $data, int $size = 720, string $fg = '#111827', string $bg = '#ffffff', ?string $logoPath = null, string $moduleStyle = 'classic'): ?string
     {
         if (!function_exists('imagecreatetruecolor')) return null;
         $matrix = self::matrix($data);
@@ -96,12 +96,7 @@ class QrEncoderService
         for ($y = 0; $y < $modules; $y++) {
             for ($x = 0; $x < $modules; $x++) {
                 if ($matrix[$y][$x]) {
-                    imagefilledrectangle(
-                        $img,
-                        ($x + $quiet) * $scale, ($y + $quiet) * $scale,
-                        ($x + $quiet + 1) * $scale - 1, ($y + $quiet + 1) * $scale - 1,
-                        $fgCol
-                    );
+                    self::drawModule($img, ($x + $quiet) * $scale, ($y + $quiet) * $scale, $scale, $fgCol, $moduleStyle, $x, $y, $modules);
                 }
             }
         }
@@ -123,6 +118,55 @@ class QrEncoderService
         $png = ob_get_clean();
         imagedestroy($img);
         return $png ?: null;
+    }
+
+    /**
+     * One QR module in the chosen shape. Finder patterns (the three
+     * corner squares) always stay solid squares — phone cameras locate
+     * the code by them, so styling them is how pretty QRs stop scanning.
+     */
+    private static function drawModule($img, int $x0, int $y0, int $scale, int $col, string $style, int $mx, int $my, int $modules): void
+    {
+        $finder = ($mx < 8 && $my < 8) || ($mx >= $modules - 8 && $my < 8) || ($mx < 8 && $my >= $modules - 8);
+        if ($finder || $style === 'classic' || $scale < 4) {
+            imagefilledrectangle($img, $x0, $y0, $x0 + $scale - 1, $y0 + $scale - 1, $col);
+            return;
+        }
+        $cx = $x0 + intdiv($scale, 2);
+        $cy = $y0 + intdiv($scale, 2);
+        switch ($style) {
+            case 'dots':
+                $d = max(2, (int)round($scale * 0.84));
+                imagefilledellipse($img, $cx, $cy, $d, $d, $col);
+                break;
+            case 'boho':
+                $d = max(2, (int)round($scale * 0.92));
+                imagefilledellipse($img, $cx, $cy, $d, $d, $col);
+                break;
+            case 'rounded':
+            case 'elegant':
+                $inset = $style === 'elegant' ? max(1, (int)round($scale * 0.07)) : 0;
+                $x1 = $x0 + $inset; $y1 = $y0 + $inset;
+                $x2 = $x0 + $scale - 1 - $inset; $y2 = $y0 + $scale - 1 - $inset;
+                $r = max(1, (int)round($scale * 0.32));
+                imagefilledrectangle($img, $x1 + $r, $y1, $x2 - $r, $y2, $col);
+                imagefilledrectangle($img, $x1, $y1 + $r, $x2, $y2 - $r, $col);
+                foreach ([[$x1 + $r, $y1 + $r], [$x2 - $r, $y1 + $r], [$x1 + $r, $y2 - $r], [$x2 - $r, $y2 - $r]] as [$ex, $ey]) {
+                    imagefilledellipse($img, $ex, $ey, $r * 2, $r * 2, $col);
+                }
+                break;
+            case 'artistic':
+                if (($mx + $my) % 2 === 0) {
+                    $d = max(2, (int)round($scale * 0.9));
+                    imagefilledellipse($img, $cx, $cy, $d, $d, $col);
+                } else {
+                    $inset = max(1, (int)round($scale * 0.06));
+                    imagefilledrectangle($img, $x0 + $inset, $y0 + $inset, $x0 + $scale - 1 - $inset, $y0 + $scale - 1 - $inset, $col);
+                }
+                break;
+            default:
+                imagefilledrectangle($img, $x0, $y0, $x0 + $scale - 1, $y0 + $scale - 1, $col);
+        }
     }
 
     private static function hexRgb(string $hex): array

@@ -10,7 +10,7 @@ $statusBadge = [
     'revoked' => ['danger', 'Revoked'],
 ];
 ?>
-<h1 class="h3 fw-bold">🎁 Referrals</h1>
+<h1 class="h3 fw-bold"><span aria-hidden="true">🎁</span> Referrals</h1>
 <p class="text-muted">Refer another business: <strong>they get 1 month free</strong> (trial extended by 30 days)
 and <strong>you get 6 months free</strong> after they make their first package payment.
 Free months are applied automatically at renewal — one month at a time as a $0 invoice.

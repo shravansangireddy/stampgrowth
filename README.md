@@ -12,7 +12,19 @@ MySQL 8, Bootstrap 5, vanilla JS and Chart.js. Runs on shared hosting/XAMPP.
   free), FAQ accordion, contact, terms/privacy, SEO meta/Open Graph/schema.org, sitemap.xml, robots.txt
 - **Plans**: LITE $9.99 (1 location, 3 sellers) · GROWTH $29.99 (3 locations, 10 sellers, Maps link,
   role control, advanced stats, email campaigns) · PREMIUM $79.99 (unlimited, geofence nearby
-  notifications, priority support, REST API, custom branding/domain). **14-day free trial — PayPal connected at signup, charged only after the trial completes (cancel before then = no charge).**
+  notifications, priority support, REST API, custom branding/domain) · **REVIEWS $24.99**
+  (20261220e, reviews only for one location — review QR/posters/receipt copy, NFC instructions,
+  private feedback, review analytics + CSV, snapshots, alerts, and Google monitoring with 50 AI
+  reply drafts a month once Google approves access; no stamp card, customers, campaigns, staff app
+  or API, locked in the router rather than hidden in the nav). Landing page `/google-reviews`,
+  comparison `/compare/tapfive`, admin tracking at `/admin/reviews`. Physical NFC/QR review kits
+  (20261220g, `/review-kits`) are **order requests**, not a shop: owners on any plan request cards,
+  stands, stickers or plates programmed to their review page, an admin confirms the final total before
+  payment exists, and Stripe one-time checkout sits behind `REVIEW_KITS_STRIPE_ENABLED` (off) until
+  there's a supplier — see `docs/review-kits-fulfillment.md`. Build 20261220h adds the 30-second kits
+  video to `/review-kits`, lets starter-kit plans (REVIEWS/GROWTH) upload a logo for the counter card
+  without unlocking PREMIUM colours/domain, and makes kit requests survive Back → resubmit: an
+  identical open request inside 30 minutes returns the existing order instead of minting a twin. **14-day free trial — PayPal connected at signup, charged only after the trial completes (cancel before then = no charge).**
 - **Billing**: **PayPal Subscriptions is the default provider** (merchant
   `vyomitsolutions@gmail.com`, live mode only — demo/simulated checkout removed in
   20261213f): $0 14-day trial cycle, first charge at trial end, verified webhooks,
@@ -248,8 +260,9 @@ anniversary, one-stamp-left, unused-reward triggers; email/SMS/push/bonus-stamp/
 double-stamp-window actions; `/dashboard/automations`), Bronze/Silver/Gold tiers by
 rolling 90-day visits with stamp multipliers (`/dashboard/tiers`), customer referrals
 (share link in wallet, both sides earn bonus stamps on the friend's first stamp),
-post-redemption feedback (4–5★ routed to the business Google review link, 1–3★ private
-+ owner alert; `/dashboard/feedback`), Apple/Google Wallet passes (real `.pkpass` when
+review requests and private feedback (every customer gets the same ask, with a
+Google review and private feedback side by side; `/dashboard/feedback` — see the
+build 20261220a section at the end), Apple/Google Wallet passes (real `.pkpass` when
 Apple cert env vars are set, signed Google Loyalty JWT when a service account is set,
 clearly-labelled demo payloads otherwise; stamp-count updates queued in `pass_updates`
 and pushed by cron), PREMIUM geofenced slow-hours push (radius + per-weekday slow
@@ -326,11 +339,11 @@ push-token registration + APNs credentials (queued in `pass_updates`, marked dem
   Checkout (recurring month × 3, or `stripe_price_quarterly`), subscription periods
   (+3 months) and admin MRR (quarterly ÷ 3) all handle `interval=quarterly`. Admin plan
   editor includes quarterly price + Stripe price ID.
-- **Google Maps positioning (honest)**: public `/google-maps` explains the review flow
-  (4–5★ → Google review link, 1–3★ private + owner alert), Maps/directions links and
-  nearby notifications — no ranking guarantees ("turn happy regulars into Google
-  reviews"). Linked from features, footer and pricing; owner dashboard card shows
-  review-link status + feedback stats.
+- **Google Maps positioning (honest)**: public `/google-maps` explains the review flow,
+  Maps/directions links and nearby notifications, with no ranking guarantees. The flow
+  itself was rebuilt in 20261220a (same ask for every customer — see the section at the
+  end). Linked from features, footer and pricing; owner dashboard card shows review-link
+  status + feedback stats.
 - **Landing**: hero Add to Apple/Google Wallet badges, "No app. No account." strip, and a
   paper cards vs loyalty apps vs LoyaltyStamp comparison table (truthful claims only).
 - **Milestone lock-screen push**: when a stamp brings a card to `stamps_required − 1`
@@ -633,3 +646,88 @@ and promo-code lookup/redeem. Staff redeem codes at `/staff/promo`.
   order: backup DB → migration 007 → seed demo (optional) → patch zip
   (never overwrite `.env`). Real SMS/email delivery still needs Twilio /
   SMTP credentials; without them messages queue in demo mode and are logged.
+
+## Google review collection (build 20261220a)
+
+The old flow gated by rating: 4–5 stars saw the Google link, 1–3 stars were
+kept private, and the copy said so out loud. That breaks Google's review
+policy and it isn't honest, so `FeedbackService::routeForRating()` is gone.
+Every customer now gets the same screen, with a Google review and private
+feedback side by side, and nothing in `ReviewService` reads a rating at all.
+
+- **When we ask** (`review_requests`, one row per ask): reward redemption,
+  reward unlocked, or a stamp milestone (every 5 lifetime real stamps by
+  default, `review_milestone_stamps`; 0 turns milestone asks off). The prompt
+  sits in the web wallet, can be dismissed, and stops showing after 30 days.
+  Because every trigger writes to the same table, the cooldown is real: at
+  most one ask per customer per 90 days (`review_cooldown_days`), counted from
+  the last ask whatever triggered it and whatever the customer did with it.
+  Owners can switch asks off (`review_enabled`), and no ask is created until
+  a Google listing actually resolves.
+- **Which listing**: location Place ID, then location URL, then business
+  Place ID, then business URL (`ReviewService::resolveUrl()`, pure). A
+  location without its own link falls back to the business link — never to
+  another location's, which is what the old first-location fallback did.
+  `feedback.location_id` records where the redemption happened so the page
+  doesn't have to guess. Pasted links must be http(s) on an exact Google host
+  (`g.page`, `search.google.com`, `maps.app.goo.gl`, …); `javascript:`,
+  lookalike hosts and embedded credentials are rejected, since `/r/{token}`
+  redirects to these under our own domain.
+- **What we measure**: requests, shown, clicks through to Google, dismissals.
+  `feedback.redirected_to_google` is now set on the click, not on a URL merely
+  existing. Google never reports back who reviewed or what they wrote, so no
+  column, stat or marketing line claims completed reviews, and no stamp,
+  reward or discount is ever tied to clicking or reviewing. Low private
+  ratings still alert the owner right away; that alert no longer promises the
+  customer can't also post publicly.
+- **Migration** `011_review_collection.sql` (idempotent): `review_requests`,
+  `google_place_id` on businesses and locations, the three owner settings,
+  `feedback.location_id`, and a `REPLACE` that removes "Low ratings are never
+  sent to Google" from the live `feedback_low` template without overwriting
+  wording an admin may have edited. Code is fail-soft before the migration
+  runs, so deploying it first won't break stamps or the wallet. Note that
+  seeded niche-page copy lives in the database too: `seed.sql` is fixed, but
+  an existing install keeps its old salon-page line until that row is updated.
+- **Not built yet**, and `/google-maps` says so: no counter QR poster or NFC
+  tag for reviews, no native Apple/Google Wallet pass link, no Business
+  Profile API. Today the ask reaches existing members in the web wallet.
+  Copy was rewritten in place rather than adding a feature, so the showcase
+  still counts 94. Tests: `tests/ReviewServiceTest.php` plus the review
+  section in `tests/run.php` — pure logic and content guards, because the
+  harness has no database; pending prompts, first-click counting and
+  dismissal still need a staging pass.
+
+## Review Phases 2–4 (build 20261220b, migration 012)
+
+Builds on 20261220a (Phase 0+1); deploy 011/20261220a first, then run
+migration 012 and extract the cumulative 20261220b patch over it.
+
+- **Public page + materials**: `/review/{slug}` (optional `/{location_id}`)
+  offers anyone — member or not — the same side-by-side choice, Google
+  review or private feedback, with no rating-based filtering and no reward
+  tied to reviewing. Dashboard → Review QR & materials prints branded
+  counter posters/cards; scans are tagged by source (qr/nfc/receipt/wallet/
+  link) and stored in `review_requests` with `customer_id` NULL and a salted
+  `visitor_hash`, never a raw IP. People who join the stamp card soon after
+  visiting are recorded in `review_joins` ("joined after the review page",
+  never "reviewed"), including via the SMS fast join.
+- **Analytics**: asks, clicks, dismissals and private feedback by trigger,
+  source, channel and location, owner follow-up (`handled_at`, CSV export),
+  response time and a repeat-visit correlation. Clicks mean the Google page
+  opened; Google never reports who reviewed, so nothing claims reviews.
+- **NFC + listing snapshots**: instructions for writing the review link to a
+  blank NTAG215/216 tag (StampGrowth doesn't sell tags), plus the listing's
+  public rating and review count over time. Manual entry always works;
+  automatic weekly fetches use the official **Places API (New)**
+  (`GET places.googleapis.com/v1/places/{id}`, key in the `X-Goog-Api-Key`
+  header, field mask `rating,userRatingCount`) only when
+  `GOOGLE_PLACES_API_KEY` is set on the server. No scraping, throttled
+  "Fetch now", failure backoff, and the key never reaches a log or browser.
+- **API/MCP/webhooks**: `POST /api/v1/review-requests` (staff scope,
+  idempotency key, honest suppression reasons), `GET /api/v1/review-stats`,
+  MCP `get_review_stats` (eight read-only tools now), and webhook events
+  `review.requested`, `review.clicked`, `feedback.submitted` with ids and
+  timestamps only.
+- **Still not live**: native Apple/Google Wallet passes (demo signing until
+  real credentials exist), and no Business Profile API. `/google-maps` says
+  so. Feature count stays 94; tests in `tests/ReviewPhase2/3/4Test.php`.

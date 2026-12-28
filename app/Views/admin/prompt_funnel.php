@@ -1,4 +1,4 @@
-<h1 class="h3 fw-bold">🔒 Upgrade prompt funnel</h1>
+<h1 class="h3 fw-bold"><span aria-hidden="true">🔒</span> Upgrade prompt funnel</h1>
 <p class="text-muted">Prompts shown on plan-limit hits and locked features, through click to conversion (30-day attribution).</p>
 <div class="card border-0 shadow-sm"><div class="card-body">
   <?php if ($funnel): ?><div class="table-responsive"><table class="table align-middle mb-0">

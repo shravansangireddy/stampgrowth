@@ -235,7 +235,7 @@ Check each box only when the **Expected** result is observed.
   with `interval=quarterly` charges the quarterly amount, period ends +3 months;
   FOUNDING40 claims a seat on quarterly; admin plan editor saves quarterly price/ID;
   admin MRR counts quarterly ÷ 3.
-- [ ] Google Maps: `/google-maps` explains review routing with no ranking guarantee;
+- [ ] Google Maps: `/google-maps` explains review requests with no ranking guarantee;
   linked from features/footer/pricing; dashboard card shows review-link status, ratings
   count/average/Google redirects and links to `/dashboard/feedback`.
 - [ ] Landing: hero wallet badges, "No app. No account." strip, comparison table render.
@@ -405,3 +405,100 @@ Check each box only when the **Expected** result is observed.
   seasonal campaigns (max 1/30d) still reach them.
 - [ ] `php tests/run.php` green (win-back templates/schedule/quiet-hours/
   cap/A/B/promo/lapsed/trigger checks; 202 routes).
+
+## Review Phases 2–4 (20261220b, migration 012 — after 011)
+
+- [ ] `/review/{slug}` logged out: Google and private feedback side by side
+  for every rating; per-location page points at that location's listing;
+  unknown/inactive slug 404s cleanly; feedback POST rate-limited, low
+  rating alerts owner without promising it stays private.
+- [ ] Dashboard → Review QR & materials: poster + PDF render with branding,
+  QR opens the right (location) page, source tags differ for QR/NFC/receipt.
+- [ ] Scan, then join (web and SMS fast join): one `review_joins` row, copy
+  says "joined after the review page", never "reviewed".
+- [ ] Reviews & feedback: analytics by trigger/source/location, mark handled
+  records who/when, CSV export scoped to this business only.
+- [ ] NFC & listing snapshots: manual snapshot validates (0 reviews = no
+  rating, no future dates), delete works, "Fetch now" without
+  `GOOGLE_PLACES_API_KEY` explains manual-only; with a Places API (New) key
+  it fetches rating+count, throttles within the hour, and cron refreshes at
+  most weekly per listing.
+- [ ] API: POST review-requests needs staff scope, respects cooldown/owner
+  switch with a suppression reason, Idempotency-Key replay returns the
+  original; GET review-stats aggregates only. MCP tools/list shows eight
+  tools including `get_review_stats`. Webhooks fire review/feedback events
+  without contact details or comment text.
+- [ ] `/google-maps` describes posters/NFC/snapshots as built and native
+  Wallet passes as still demo signing.
+
+## REVIEWS plan (20261220e, migration 015 — after 014)
+
+- [ ] Demo shop only, never a real store: put a temporary demo business on
+  REVIEWS and check the dashboard opens on asks/clicks/notes/alerts, with
+  one locked stamp-card section and no stamp widgets.
+- [ ] Every locked area refuses on the server (programs, customers + CSV,
+  rewards, staff, campaigns, automations, win-back, referrals, tiers, API
+  keys, webhooks, `/staff`), and staff get a plain 403 rather than billing.
+- [ ] Public: `/b/{slug}` lands on the review page; join, fast join and
+  collect show graceful copy and create no member, stamp or SMS code. The
+  review page shows no stamp-card invite to customers, and the owner-only
+  upgrade box only to the owner.
+- [ ] Review areas all work: materials, poster PDF, NFC, snapshots, alerts,
+  analytics with the anonymous CSV (no names in the file).
+- [ ] Second location prompts an upgrade, including reactivating an
+  inactive one. Downgrade a demo loyalty shop and upgrade it back: cards,
+  customers, stamps, rewards, keys and webhooks return as they were.
+- [ ] `/pricing`, `/google-reviews`, `/compare/tapfive`, homepage, features
+  (still 94), FAQ and sitemap agree on $24.99 / $67.99 / $249.90 and on
+  monitoring not being live yet.
+- [ ] Admin: `/admin` breakdown and `/admin/reviews` (filters, CSV, plan
+  moves, Places/AI counters); business detail shows reviews usage for any
+  plan. Non-admins can't open any of it.
+- [ ] First real REVIEWS checkout creates that interval's Stripe price once;
+  check the Stripe dashboard and `plans.stripe_price_*` afterwards.
+
+## Physical review kits (20261220g, migration 017 — after 016)
+
+- [ ] Demo shop only, never a real store, and no real card anywhere: kits are
+  order requests while `REVIEW_KITS_STRIPE_ENABLED` is off, so there should
+  be no payment button to find.
+- [ ] `/review-kits` shows six DB-priced products with labelled mockups, no
+  delivery dates, stock, free-shipping or guarantee claims, and it's in the
+  sitemap, nav and footer. Change a price in `/admin/review-kit-products`
+  and watch the public page follow.
+- [ ] As a demo owner (try LITE as well as REVIEWS): pick a location and
+  pieces, submit, submit the same form again — one order, not two. The
+  confirmation email and the admin heads-up both arrive, and neither claims
+  a charge. Staff get 403.
+- [ ] A shop with no Google listing can still request; the order is flagged
+  and the programming sheet says NOT READY in red.
+- [ ] Admin: confirming without shipping is refused; shipping without a
+  carrier and tracking is refused; nothing moves backwards. Each move
+  emails the customer, and internal notes never appear in those emails or
+  on the customer's page.
+- [ ] Programming sheet: every piece lists its exact `?src=kit_nfc` address
+  and a scannable `?src=kit_qr` QR, bundles expanded. Scan one QR with a
+  phone — it should open the demo shop's review page, and the tap should
+  show up as "Review kit tap" in analytics.
+- [ ] Requests stay out of revenue in `/admin/review-kits` until an order is
+  paid. Rerun migration 017 after editing a price: the edit survives.
+- [ ] Stripe stays off until the checklist in `docs/review-kits-fulfillment.md`
+  is done. If you test it, use test keys and a demo shop, and confirm a kit
+  payment and refund leave the subscription, invoices and referral ledger
+  untouched.
+
+## Build 20261220h (no migration — after 017)
+
+- [ ] Demo REVIEWS shop only: request a kit, land on the order page, press
+  Back so the form re-renders, submit the identical form again. It must
+  return the same SGK order number with the "already in" message — one
+  order in the list, one confirmation email, no twin. Then change a
+  quantity and submit: that is a real second order. Cancel both test
+  orders afterwards.
+- [ ] `/review-kits` plays the 30-second video only when pressed (no
+  autoplay), poster shows first, captions are readable, transcript opens.
+- [ ] Demo REVIEWS shop with no logo: Branding offers a logo upload (and
+  no colour/domain fields); save a demo logo, re-download the starter-kit
+  PDF, and the counter card and poster carry it. A LITE shop still sees
+  the PREMIUM branding message instead.
+- [ ] `/version.json` shows 20261220h.

@@ -1,4 +1,4 @@
-<h1 class="h3 fw-bold">📈 Retention</h1>
+<h1 class="h3 fw-bold"><span aria-hidden="true">📈</span> Retention</h1>
 <p class="text-muted">Are customers coming back — and what is each message worth?</p>
 <div class="row g-3 mb-3">
   <?php foreach ([

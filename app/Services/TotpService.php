@@ -64,7 +64,7 @@ class TotpService
         return false;
     }
 
-    public static function otpauthUrl(string $secret, string $account, string $issuer = 'LoyaltyStamp'): string
+    public static function otpauthUrl(string $secret, string $account, string $issuer = 'StampGrowth'): string
     {
         return 'otpauth://totp/' . rawurlencode($issuer . ':' . $account)
             . '?secret=' . $secret . '&issuer=' . rawurlencode($issuer) . '&digits=6&period=30';

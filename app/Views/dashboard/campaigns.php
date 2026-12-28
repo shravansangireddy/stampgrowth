@@ -4,10 +4,10 @@
   <h2 class="h5">New campaign</h2>
   <form method="post" action="/dashboard/campaigns">
     <?= csrf_field() ?>
-    <div class="mb-2"><label class="form-label small">Campaign name</label><input name="name" class="form-control" placeholder="Spring comeback offer" required></div>
-    <div class="mb-2"><label class="form-label small">Email subject</label><input name="subject" class="form-control" placeholder="We miss you — here's a treat 🎁" required></div>
+    <div class="mb-2"><label class="form-label small">Campaign name</label><input name="name" class="form-control" placeholder="Spring comeback offer" required aria-label="Campaign name"></div>
+    <div class="mb-2"><label class="form-label small">Email subject</label><input name="subject" class="form-control" placeholder="We miss you — here's a treat 🎁" required aria-label="Email subject"></div>
     <div class="mb-2"><label class="form-label small">Audience segment</label>
-      <select name="segment" class="form-select">
+      <select name="segment" class="form-select" aria-label="Audience segment">
         <?php foreach ($segments as $key => $label): ?>
         <option value="<?= e($key) ?>"><?= e($label) ?> (<?= (int)$segmentCounts[$key] ?> customers)</option>
         <?php endforeach; ?>
@@ -21,7 +21,7 @@
         <button type="button" class="btn btn-outline-secondary" onclick="insertHtml('<p><a href=\'' + location.origin + '/wallet\'>Open my card</a></p>')">Button link</button>
         <button type="button" class="btn btn-outline-secondary" onclick="togglePreview()">Preview</button>
       </div>
-      <textarea name="body_html" id="campaign-body" rows="8" class="form-control"><p>Hi {{name}},</p>
+      <textarea name="body_html" id="campaign-body" rows="8" class="form-control" aria-label="Body html"><p>Hi {{name}},</p>
 <p>We have a little treat waiting for you at {{business}}. Pop in this week and collect your next stamp!</p>
 <p><a href="<?= e(app_url('wallet')) ?>">Open my loyalty card</a></p>
 <p class="small">Don't want these emails? <a href="{{unsubscribe_url}}">Unsubscribe</a></p></textarea>
@@ -33,7 +33,7 @@
         <span class="text-muted">(may also reach lapsed customers, max 1 per 30 days; other campaigns skip lapsed customers)</span></label>
     </div>
     <div class="row g-2 align-items-end">
-      <div class="col-md-5"><label class="form-label small">Schedule for (optional)</label><input name="scheduled_at" type="datetime-local" class="form-control"></div>
+      <div class="col-md-5"><label class="form-label small">Schedule for (optional)</label><input name="scheduled_at" type="datetime-local" class="form-control" aria-label="Schedule for (optional)"></div>
       <div class="col-md-7 d-flex gap-2">
         <button name="action" value="draft" class="btn btn-outline-secondary">Save draft</button>
         <button name="action" value="schedule" class="btn btn-outline-primary">Schedule</button>

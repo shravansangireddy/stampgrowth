@@ -1,9 +1,25 @@
+<?php $loc0 = $locations[0] ?? null; $ld = array_filter([
+  '@context' => 'https://schema.org', '@type' => 'LocalBusiness',
+  'name' => $business['name'], 'description' => $business['description'] ?? null,
+  'url' => $business['website_url'] ?? null,
+  'sameAs' => !empty($business['website_url']) ? [$business['website_url']] : null,
+  'telephone' => $loc0['phone'] ?? null,
+  'address' => $loc0 && !empty($loc0['address']) ? array_filter(['@type' => 'PostalAddress',
+    'streetAddress' => $loc0['address'], 'addressLocality' => $loc0['city'] ?? null,
+    'addressRegion' => $loc0['state'] ?? null, 'postalCode' => $loc0['zip'] ?? null,
+    'addressCountry' => $loc0['country'] ?? 'US']) : null,
+]); ?>
+<script type="application/ld+json"><?= json_encode($ld, JSON_UNESCAPED_SLASHES) ?></script>
 <section class="container py-5" style="max-width:760px">
+  <?php if (!empty($viewerRunsShop)): ?>
+  <div class="alert alert-info text-center" role="status"><strong>Owner preview:</strong> this is your public page as customers see it. Joining here would create a customer card for your own shop.</div>
+  <?php endif; ?>
   <div class="text-center mb-4">
     <?php if ($business['logo_path']): ?><img src="<?= e($business['logo_path']) ?>" alt="" style="max-height:84px" class="mb-2"><?php endif; ?>
-    <h1 class="fw-bold" style="color:<?= e($business['primary_color']) ?>"><?= e($business['name']) ?></h1>
+    <h1 class="fw-bold" style="color:<?= e(\App\Services\CardDesignService::readableOn('#ffffff', $business['primary_color'] ?? '#6d28d9')) ?>"><?= e($business['name']) ?></h1>
     <?php if ($business['category']): ?><span class="badge text-bg-light"><?= e($business['category']) ?></span><?php endif; ?>
     <?php if ($business['description']): ?><p class="lead text-muted mt-2"><?= e($business['description']) ?></p><?php endif; ?>
+    <?php if (!empty($business['website_url'])): ?><p class="mt-2"><a href="<?= e($business['website_url']) ?>" target="_blank" rel="noopener"><?= e(preg_replace('#^https?://#', '', rtrim($business['website_url'], '/'))) ?></a></p><?php endif; ?>
   </div>
 
   <?php if ($program): ?>
@@ -28,34 +44,35 @@
     ] : [
         'appleHref' => '/join/' . $business['slug'],
         'googleHref' => '/join/' . $business['slug'],
-        'walletNote' => 'No app. No account. Verify your mobile in 10 seconds and your card is ready for Apple or Google Wallet.',
+        'walletNote' => 'No app to download. Email sign-in is live today; SMS phone login is still in setup. Your card lives in your browser wallet — native Apple/Google Wallet passes are in setup.',
     ]); ?>
   </div>
   <?php endif; ?>
 
   <?php if ($joined): ?>
-  <div class="alert alert-success text-center">You're a member! <a href="/wallet" class="alert-link">Open your card</a> and show your QR at the counter.</div>
+  <div class="alert alert-success text-center">You're a member! <a href="/wallet" class="alert-link">Open your card</a> and show your QR at the counter. To redeem a reward, show your card and reward code at the counter — staff enter the code to redeem it.</div>
   <?php else: ?>
   <div class="card border-0 shadow-sm p-4 mb-3 text-center">
-    <h2 class="h4 fw-bold">⚡ Join in 10 seconds</h2>
-    <p class="text-muted">Just your mobile number — we text you a code, your card appears. No app. No account. 10 seconds.</p>
-    <a class="btn btn-lg w-100 text-white" style="background:<?= e($business['primary_color']) ?>"
-       href="/join/<?= e($business['slug']) ?><?= !empty($_SESSION['customer_ref_code']) ? '?ref=' . e($_SESSION['customer_ref_code']) : '' ?>">Join by text message</a>
+    <h2 class="h4 fw-bold"><span aria-hidden="true">⚡</span> Join with email</h2>
+    <p class="text-muted">Email sign-in is live today. SMS phone login is still in setup, so join with your email below — no app to download.</p>
+    <a class="btn btn-lg w-100" style="background:<?= e($business['primary_color']); ?>;color:<?= e(\App\Services\CardDesignService::readableOn($business['primary_color'] ?? '#6d28d9', '#ffffff')) ?>"
+       href="#join-email-form">Get your digital card</a>
+    <p class="small text-muted mt-2 mb-0">Prefer text? <a href="/join/<?= e($business['slug']) ?><?= !empty($_SESSION['customer_ref_code']) ? '?ref=' . e($_SESSION['customer_ref_code']) : '' ?>">SMS join (in setup)</a></p>
   </div>
-  <form method="post" action="/b/<?= e($business['slug']) ?>/join" class="card border-0 shadow-sm p-4 mb-4">
+  <form method="post" id="join-email-form" action="/b/<?= e($business['slug']) ?>/join" class="card border-0 shadow-sm p-4 mb-4">
     <?= csrf_field() ?>
     <h2 class="h4 fw-bold text-center">Join free — no app download</h2>
-    <div class="mb-2"><label class="form-label small">Your name</label><input name="name" class="form-control form-control-lg" required></div>
-    <div class="mb-2"><label class="form-label small">Email</label><input name="email" type="email" class="form-control form-control-lg" required></div>
+    <div class="mb-2"><label class="form-label small" for="join-name">Your name</label><input id="join-name" name="name" autocomplete="name" class="form-control form-control-lg" required></div>
+    <div class="mb-2"><label class="form-label small" for="join-email">Email</label><input id="join-email" name="email" type="email" autocomplete="email" class="form-control form-control-lg" required></div>
     <div class="row">
-      <div class="col-md-6 mb-2"><label class="form-label small">Phone (for staff lookup)</label><input name="phone" class="form-control"></div>
-      <div class="col-md-6 mb-2"><label class="form-label small">Birthday (for treats 🎂)</label><input name="birthday" type="date" class="form-control"></div>
+      <div class="col-md-6 mb-2"><label class="form-label small" for="join-phone">Phone (for staff lookup)</label><input id="join-phone" name="phone" type="tel" autocomplete="tel" class="form-control"></div>
+      <div class="col-md-6 mb-2"><label class="form-label small" for="join-birthday">Birthday (for treats)</label><input id="join-birthday" name="birthday" type="date" autocomplete="bday" class="form-control"></div>
     </div>
     <div class="form-check mb-3">
       <input type="checkbox" name="consent" value="1" class="form-check-input" id="consent" required>
       <label class="form-check-label" for="consent">I agree to receive stamp, reward and offer notifications from <?= e($business['name']) ?>. I can unsubscribe anytime.</label>
     </div>
-    <button class="btn btn-lg w-100 text-white" style="background:<?= e($business['primary_color']) ?>">Join &amp; get my card ★</button>
+    <button class="btn btn-lg w-100" style="background:<?= e($business['primary_color']); ?>;color:<?= e(\App\Services\CardDesignService::readableOn($business['primary_color'] ?? '#6d28d9', '#ffffff')) ?>">Join &amp; get my card</button>
     <div class="text-center small mt-2">Already a member? <a href="/customer/login">Log in with a one-time code</a></div>
   </form>
   <?php endif; ?>
@@ -63,10 +80,10 @@
   <?php foreach ($locations as $loc): $hours = json_decode($loc['hours_json'] ?? '{}', true) ?: [];
     $addressLine = trim(($loc['address'] ?? '') . ', ' . ($loc['city'] ?? '') . ' ' . ($loc['state'] ?? '') . ' ' . ($loc['zip'] ?? ''), ', '); ?>
   <div class="card border-0 shadow-sm mb-3"><div class="card-body">
-    <h3 class="h5">📍 <?= e($loc['name']) ?></h3>
+    <h3 class="h5"><span aria-hidden="true">📍</span> <?= e($loc['name']) ?></h3>
     <p class="text-muted mb-1"><?= e(trim(($loc['address'] ?? '') . ', ' . ($loc['city'] ?? '') . ' ' . ($loc['state'] ?? '') . ' ' . ($loc['zip'] ?? ''), ', ')) ?></p>
-    <p class="small mb-2">Mon–Fri <?= e($hours['mon_fri'] ?? '—') ?> · Sat <?= e($hours['sat'] ?? '—') ?> · Sun <?= e($hours['sun'] ?? '—') ?>
-    <?php if ($loc['phone']): ?> · <?= e($loc['phone']) ?><?php endif; ?></p>
+    <?php $hoursText = \App\Services\BusinessSetupService::formatHours($hours); ?>
+    <?php if ($hoursText !== '' || $loc['phone']): ?><p class="small mb-2"><?= e($hoursText) ?><?php if ($hoursText !== '' && $loc['phone']): ?> · <?php endif; ?><?= e($loc['phone'] ?? '') ?></p><?php endif; ?>
     <?php if ($mapsFeature && $loc['google_maps_url']): ?>
       <a class="btn btn-outline-primary btn-sm" href="<?= e($loc['google_maps_url']) ?>" target="_blank" rel="noopener">Open in Google Maps</a>
     <?php elseif ($loc['lat'] && $loc['lng']): ?>

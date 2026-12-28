@@ -344,6 +344,7 @@ class TrialBillingService
         self::recordPaymentMethod($businessId, $subId, 'demo',
             $validatedCard['brand'], $validatedCard['last4'],
             $validatedCard['exp_month'], $validatedCard['exp_year']);
+        AdminReviewsService::recordPlanChange($businessId, $existing ? (int)$existing['plan_id'] : null, (int)$plan['id'], $interval, 'trial');
         AuditService::log('subscription.trial_started_with_card', $businessId, 'subscription', $subId, [
             'plan_id' => (int)$plan['id'], 'interval' => $interval,
             'trial_ends_at' => $trialEnd, 'charge_amount' => $amount,
@@ -470,7 +471,7 @@ class TrialBillingService
             'amount' => $net,
             'currency' => 'USD',
             'status' => 'paid',
-            'description' => 'LoyaltyStamp ' . ($sub['plan_name'] ?? 'plan') . ' (' . $interval . ')'
+            'description' => 'StampGrowth ' . ($sub['plan_name'] ?? 'plan') . ' (' . $interval . ')'
                 . ' — first charge after 14-day trial'
                 . (!empty($sub['coupon_code']) ? ', coupon ' . $sub['coupon_code'] : '')
                 . ($creditApplied > 0 ? ' — referral credit applied: ' . money($creditApplied) : ''),
@@ -487,7 +488,7 @@ class TrialBillingService
         ]);
         CrmService::syncBusinessStatus((int)$sub['business_id'], 'paid');
         StripeService::emailOwner((int)$sub['business_id'], 'trial_charged', [
-            'subject' => 'Your LoyaltyStamp trial ended — first payment complete',
+            'subject' => 'Your StampGrowth trial ended — first payment complete',
             'body' => '<p>Hi {{name}},</p><p>Your 14-day trial for <strong>{{business}}</strong> has ended and your card'
                 . ' (' . e($sub['card_brand'] ?? 'Card') . ' •••• ' . e($sub['card_last4'] ?? '') . ') was charged '
                 . '<strong>' . e(money($net)) . '</strong> for the ' . e($interval) . ' plan. '

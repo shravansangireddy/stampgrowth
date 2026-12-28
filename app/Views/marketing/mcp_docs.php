@@ -11,6 +11,7 @@
     <li>“How many customers are one or two stamps from a free coffee?”</li>
     <li>“Are regulars coming back more often than last month?”</li>
     <li>“How big is my birthday-this-month segment right now?”</li>
+    <li>“How are review asks doing — is the counter QR code doing better than the wallet asks?”</li>
   </ul>
   <p>On our demo coffee shop, Daily Grind, that first question returns the repeat customers who've gone
   quiet, longest-quiet first — the same list the retention dashboard shows, without opening it.</p>
@@ -27,7 +28,7 @@
   <p class="text-muted">ChatGPT isn't supported yet: its custom servers require OAuth sign-in instead of an
   API key. That's planned, and we'd rather say so than pretend otherwise.</p>
 
-  <h2 class="h4 mt-4">The seven tools</h2>
+  <h2 class="h4 mt-4">The eight tools</h2>
   <div class="table-responsive"><table class="table">
     <thead><tr><th>Tool</th><th>Answers</th></tr></thead>
     <tbody>
@@ -38,8 +39,14 @@
       <tr><td><code>search_customer</code></td><td>One customer's visits and card progress</td></tr>
       <tr><td><code>get_segment_counts</code></td><td>How many customers each campaign segment can reach</td></tr>
       <tr><td><code>get_retention_summary</code></td><td>Return rate, cohorts, weekly actives, campaign ROI</td></tr>
+      <tr><td><code>get_review_stats</code></td><td>Review asks and Google-link clicks by trigger, QR/NFC source, channel and location; private feedback, response time, and review-alert totals (listing count moves, not individual reviews)</td></tr>
     </tbody>
   </table></div>
+  <p class="text-muted"><code>get_review_stats</code> returns aggregates only — no customer names,
+  contacts or comment text, even when the key carries the <code>customers_pii</code> scope. And it
+  counts clicks, not reviews: Google doesn't tell StampGrowth, or anyone else, who actually finished
+  writing one, so the tool says so in every response rather than letting an assistant round a click
+  up into a review.</p>
 
   <h2 class="h4 mt-4">What it can't do, on purpose</h2>
   <p>There are no write tools. An assistant can't add stamps, redeem rewards, send a campaign or edit a

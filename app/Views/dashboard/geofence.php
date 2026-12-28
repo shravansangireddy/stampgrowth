@@ -1,4 +1,4 @@
-<h1 class="h3 fw-bold">📍 Nearby notifications</h1>
+<h1 class="h3 fw-bold"><span aria-hidden="true">📍</span> Nearby notifications</h1>
 <p class="text-muted">PREMIUM geofenced push: customers who opted in get a notification when they are near a location —
 <strong>only during your slow hours</strong> and at most <strong>once per week</strong> each.
 <?= (int)$pushes30d ?> pushes sent in the last 30 days.</p>
@@ -12,9 +12,9 @@
     </div>
     <div class="row g-2">
       <div class="col-md-3"><label class="form-label small">Radius (metres)</label>
-        <input name="radius_m" type="number" min="50" max="5000" step="50" class="form-control" value="<?= (int)($settings['radius_m'] ?? 500) ?>"></div>
+        <input name="radius_m" type="number" min="50" max="5000" step="50" class="form-control" value="<?= (int)($settings['radius_m'] ?? 500) ?>" aria-label="Radius (metres)"></div>
       <div class="col-md-9"><label class="form-label small">Message</label>
-        <input name="message" class="form-control" value="<?= e($settings['message'] ?? 'You are nearby — pop in and collect a stamp!') ?>"></div>
+        <input name="message" class="form-control" value="<?= e($settings['message'] ?? 'You are nearby — pop in and collect a stamp!') ?>" aria-label="Message"></div>
     </div>
     <h2 class="h6 mt-4">Slow hours (pushes only go out in these windows)</h2>
     <div class="row g-2">

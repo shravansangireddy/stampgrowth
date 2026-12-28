@@ -1,4 +1,4 @@
-<h1 class="h3 fw-bold">📖 Case studies</h1>
+<h1 class="h3 fw-bold"><span aria-hidden="true">📖</span> Case studies</h1>
 <p class="text-muted">Owner-approved results stories. Publish to show them as testimonials on the home page.</p>
 <?php foreach ($studies as $study): $metrics = json_decode($study['metrics_json'] ?? '', true) ?: []; ?>
 <div class="card border-0 shadow-sm mb-3"><div class="card-body">

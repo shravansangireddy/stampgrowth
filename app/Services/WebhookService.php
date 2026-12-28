@@ -3,11 +3,66 @@ namespace App\Services;
 
 use App\Core\DB;
 
-/** Outbound webhooks (PREMIUM API): stamp.created, reward.redeemed, etc. */
+/**
+ * Outbound webhooks (PREMIUM API).
+ *
+ * EVENTS is the one allowlist every surface shares — the dashboard
+ * checkboxes, POST /api/v1/webhooks and the docs all read it, because the
+ * two hand-copied lists it replaced had already drifted (the API one let a
+ * raw string like "*" straight into the column).
+ *
+ * Review events (build 20261220b) carry ids, the trigger/source and
+ * timestamps only. No customer name, email or phone, no /r/{token} link and
+ * no private feedback comment: a webhook endpoint is the owner's own
+ * system, but payloads sit in logs on both ends, and an integration that
+ * needs the customer can fetch them through the scoped REST API. And
+ * review.clicked means the customer opened the Google review page —
+ * Google never reports who actually reviewed, so no event claims that.
+ */
 class WebhookService
 {
+    public const EVENTS = [
+        'stamp.created' => 'A stamp or points were added',
+        'reward.redeemed' => 'A reward was redeemed at the counter',
+        'review.requested' => 'We asked a known customer for a review (anonymous QR/NFC scans don\'t fire this)',
+        'review.clicked' => 'Someone opened the Google review page from an ask — not proof they reviewed',
+        'feedback.submitted' => 'Private feedback was submitted (rating only, never the comment or the customer)',
+    ];
+
+    /** What a webhook gets when the owner or the API didn't choose. */
+    public const DEFAULT_EVENTS = ['stamp.created', 'reward.redeemed'];
+
+    /**
+     * Clean requested events to the allowlist (pure).
+     *
+     * Accepts the dashboard's checkbox array, an API array, or a
+     * comma-separated string, and answers in EVENTS order so stored values
+     * compare cleanly. Unknown names, "*" and blanks simply fall away;
+     * nothing valid left means the historical defaults, which keeps an
+     * integration that sends an empty list working the way it always did.
+     */
+    public static function normalizeEvents($raw): array
+    {
+        if (is_string($raw)) $raw = explode(',', $raw);
+        if (!is_array($raw)) return self::DEFAULT_EVENTS;
+        $wanted = [];
+        foreach ($raw as $event) {
+            if (is_string($event)) $wanted[] = trim($event);
+        }
+        $events = array_values(array_filter(array_keys(self::EVENTS),
+            fn($event) => in_array($event, $wanted, true)));
+        return $events ?: self::DEFAULT_EVENTS;
+    }
+
     public static function dispatch(int $businessId, string $event, array $payload): void
     {
+        // Plan check at dispatch (20261220e), not only where hooks are
+        // created: a shop that downgrades to REVIEWS keeps its webhook rows,
+        // and review.clicked would otherwise keep firing for free. The rows
+        // stay put and start again on PREMIUM.
+        try {
+            if (!PlanService::hasFeature($businessId, 'api_access')) return;
+        } catch (\Throwable $e) { return; }
         try {
             $hooks = DB::all('SELECT * FROM webhooks WHERE business_id=? AND is_active=1', [$businessId]);
         } catch (\Throwable $e) { return; }
@@ -27,8 +82,13 @@ class WebhookService
 
     public static function deliver(int $deliveryId): bool
     {
-        $d = DB::one('SELECT wd.*, w.url, w.secret FROM webhook_deliveries wd JOIN webhooks w ON w.id=wd.webhook_id WHERE wd.id=?', [$deliveryId]);
+        $d = DB::one('SELECT wd.*, w.url, w.secret, w.business_id FROM webhook_deliveries wd JOIN webhooks w ON w.id=wd.webhook_id WHERE wd.id=?', [$deliveryId]);
         if (!$d) return false;
+        // Retries respect the plan too, or a downgrade would keep delivering
+        // whatever was queued the day before.
+        try {
+            if (!PlanService::hasFeature((int)$d['business_id'], 'api_access')) return false;
+        } catch (\Throwable $e) { return false; }
         $body = $d['payload_json'];
         $signature = hash_hmac('sha256', $body, (string)$d['secret']);
         $code = 0; $response = '';

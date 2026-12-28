@@ -138,12 +138,12 @@ class GrowthServicesTest extends TestCase
         $this->assertSame(2, LoyaltyService::stampMultiplier(true, 2)); // max, not stacked
     }
 
-    public function testFeedbackRouting(): void
+    public function testFeedbackNoLongerRoutesByRating(): void
     {
-        $this->assertSame('google', FeedbackService::routeForRating(5));
-        $this->assertSame('google', FeedbackService::routeForRating(4));
-        $this->assertSame('private', FeedbackService::routeForRating(3));
-        $this->assertSame('private', FeedbackService::routeForRating(1));
+        // Build 20261220a deleted the gating on purpose: every customer gets
+        // the same screen, Google and private feedback side by side. The
+        // engine that replaced it is covered in ReviewServiceTest.
+        $this->assertFalse(method_exists(FeedbackService::class, 'routeForRating'));
     }
 
     public function testGeofenceSlowHours(): void

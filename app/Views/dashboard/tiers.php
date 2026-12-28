@@ -1,4 +1,4 @@
-<h1 class="h3 fw-bold">🥇 Customer tiers</h1>
+<h1 class="h3 fw-bold"><span aria-hidden="true">🥇</span> Customer tiers</h1>
 <p class="text-muted">Bronze / Silver / Gold by visits in a rolling 90-day window. Gold members can earn double stamps.</p>
 <div class="row g-3 mb-3">
   <?php foreach (['Bronze' => '🥉', 'Silver' => '🥈', 'Gold' => '🥇'] as $tier => $icon): ?>
@@ -18,19 +18,19 @@
     </div>
     <div class="row g-2">
       <div class="col-md-3"><label class="form-label small">Silver from (visits/90d)</label>
-        <input name="silver_visits" type="number" min="1" class="form-control" value="<?= (int)$settings['silver_visits'] ?>"></div>
+        <input name="silver_visits" type="number" min="1" class="form-control" value="<?= (int)$settings['silver_visits'] ?>" aria-label="Silver from (visits/90d)"></div>
       <div class="col-md-3"><label class="form-label small">Gold from (visits/90d)</label>
-        <input name="gold_visits" type="number" min="2" class="form-control" value="<?= (int)$settings['gold_visits'] ?>"></div>
+        <input name="gold_visits" type="number" min="2" class="form-control" value="<?= (int)$settings['gold_visits'] ?>" aria-label="Gold from (visits/90d)"></div>
       <div class="col-md-3"><label class="form-label small">Silver stamp multiplier</label>
-        <input name="silver_multiplier" type="number" min="1" max="3" class="form-control" value="<?= (int)$settings['silver_multiplier'] ?>"></div>
+        <input name="silver_multiplier" type="number" min="1" max="3" class="form-control" value="<?= (int)$settings['silver_multiplier'] ?>" aria-label="Silver stamp multiplier"></div>
       <div class="col-md-3"><label class="form-label small">Gold stamp multiplier</label>
-        <input name="gold_multiplier" type="number" min="1" max="3" class="form-control" value="<?= (int)$settings['gold_multiplier'] ?>"></div>
+        <input name="gold_multiplier" type="number" min="1" max="3" class="form-control" value="<?= (int)$settings['gold_multiplier'] ?>" aria-label="Gold stamp multiplier"></div>
       <div class="col-md-4"><label class="form-label small">Bronze perk</label>
-        <input name="bronze_perk" class="form-control" value="<?= e($settings['bronze_perk']) ?>"></div>
+        <input name="bronze_perk" class="form-control" value="<?= e($settings['bronze_perk']) ?>" aria-label="Bronze perk"></div>
       <div class="col-md-4"><label class="form-label small">Silver perk</label>
-        <input name="silver_perk" class="form-control" value="<?= e($settings['silver_perk']) ?>"></div>
+        <input name="silver_perk" class="form-control" value="<?= e($settings['silver_perk']) ?>" aria-label="Silver perk"></div>
       <div class="col-md-4"><label class="form-label small">Gold perk</label>
-        <input name="gold_perk" class="form-control" value="<?= e($settings['gold_perk']) ?>"></div>
+        <input name="gold_perk" class="form-control" value="<?= e($settings['gold_perk']) ?>" aria-label="Gold perk"></div>
     </div>
     <button class="btn btn-primary mt-3">Save tier settings</button>
   </form>

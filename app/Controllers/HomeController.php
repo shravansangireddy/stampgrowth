@@ -13,6 +13,7 @@ use App\Services\GrowthData;
 use App\Services\ReferralService;
 use App\Services\RoiService;
 use App\Services\ComparisonData;
+use App\Services\AgentReadyService;
 
 class HomeController
 {
@@ -22,6 +23,19 @@ class HomeController
             $plans = DB::all('SELECT * FROM plans WHERE is_active=1 ORDER BY sort_order, price_monthly');
             foreach ($plans as &$plan) {
                 $plan['features'] = DB::all('SELECT * FROM plan_features WHERE plan_id=? AND feature_value<>\'0\' ORDER BY id', [(int)$plan['id']]);
+                // customer_export (20261224g) may not have a plan_features
+                // row until migration 019 runs; the code matrix is the
+                // truth, so pricing lists it either way. An existing row
+                // (even '0', admin-disabled) is respected as-is.
+                $slug = strtolower((string)($plan['slug'] ?? ''));
+                $known = array_column(DB::all('SELECT feature_key FROM plan_features WHERE plan_id=?', [(int)$plan['id']]), 'feature_key');
+                foreach (['customer_export', 'site_audit'] as $defaultedKey) {
+                    if (!in_array($defaultedKey, $known, true)
+                        && (\App\Services\PlanService::FEATURE_MATRIX[$slug][$defaultedKey] ?? '0') === '1') {
+                        $plan['features'][] = ['feature_key' => $defaultedKey, 'feature_value' => '1',
+                            'label' => \App\Services\PlanService::FEATURE_LABELS[$defaultedKey]];
+                    }
+                }
             }
             return $plans;
         } catch (\Throwable $e) {
@@ -29,8 +43,27 @@ class HomeController
         }
     }
 
+    /**
+     * Agent-ready Markdown (20261228a): serve text/markdown when an
+     * agent asks for it; browsers keep getting HTML. Returns true when
+     * Markdown was served. Vary: Accept on every negotiable page.
+     */
+    private function maybeMarkdown(string $path): bool
+    {
+        header('Vary: Accept');
+        if (!AgentReadyService::wantsMarkdown($_SERVER['HTTP_ACCEPT'] ?? null)) return false;
+        $md = AgentReadyService::markdownFor($path);
+        if ($md === null) return false;
+        header('Content-Type: text/markdown; charset=UTF-8');
+        header('Link: ' . AgentReadyService::linkHeader());
+        echo $md;
+        return true;
+    }
+
     public function home(): void
     {
+        header('Link: ' . AgentReadyService::linkHeader());
+        if ($this->maybeMarkdown('/')) return;
         View::render('marketing/home', [
             'title' => 'StampGrowth — Digital stamp cards, no app download',
             'metaDescription' => 'StampGrowth turns paper punch cards into a mobile web loyalty card. Customers collect stamps with a QR scan — no app to download. 14-day free trial.',
@@ -42,9 +75,10 @@ class HomeController
 
     public function features(): void
     {
+        if ($this->maybeMarkdown('/features')) return;
         View::render('marketing/features', [
             'title' => 'Digital Loyalty Card Features — Win-Back, Referrals, Reviews | StampGrowth',
-            'metaDescription' => '94 features: QR stamp cards with no app download, milestone alerts, an 8-step win-back sequence, Google review routing, referrals, campaigns and an API.',
+            'metaDescription' => '86 merchant features: QR stamp cards with no app download, milestone alerts, an 8-step win-back sequence on GROWTH+, Google review requests capped at once every 90 days, referrals, campaigns and an API.',
             'nichePages' => GrowthData::nichePages(),
         ]);
     }
@@ -77,15 +111,44 @@ class HomeController
     {
         View::render('marketing/google_maps', [
             'title' => 'Google Maps positioning — StampGrowth',
-            'metaDescription' => 'Turn happy regulars into Google reviews: post-reward feedback routing, Maps links and nearby notifications. No ranking guarantees — just more genuine reviews.',
+            'metaDescription' => 'Ask every customer the same way: a Google review and private feedback side by side, at most once every 90 days, with per-location links. No incentives, no ranking guarantees.',
+        ]);
+    }
+
+    /**
+     * REVIEWS landing page (20261220e). /google-maps keeps explaining review
+     * asking for the stamp-card product; this one sells the reviews-only
+     * plan, so the two don't compete for the same search or the same reader.
+     */
+    public function googleReviews(): void
+    {
+        if ($this->maybeMarkdown('/google-reviews')) return;
+        $reviewsPlan = null;
+        try { $reviewsPlan = DB::one("SELECT * FROM plans WHERE slug='reviews' AND is_active=1"); }
+        catch (\Throwable $e) { /* marketing page must render without DB */ }
+        View::render('marketing/google_reviews', [
+            'title' => 'Google Reviews Plan — $24.99/mo, No Hardware Required | StampGrowth',
+            'metaDescription' => 'REVIEWS: a Google review QR, counter posters, NFC instructions, private feedback and review analytics for one location, $24.99 a month with a 14-day trial. Everyone gets the same Google link. Monitoring and 50 AI reply drafts are included and switch on when Google approves access.',
+            'reviewsPlan' => $reviewsPlan,
+        ]);
+    }
+
+    /** Site Audit landing page (20261227a): member tool, marketed honestly. */
+    public function siteAudit(): void
+    {
+        if ($this->maybeMarkdown('/site-audit')) return;
+        View::render('marketing/site_audit', [
+            'title' => 'Website Site Audit — For Subscribed Members, Enabled on Request | StampGrowth',
+            'metaDescription' => 'Crawl up to 25 pages of your website for broken links, missing or duplicate titles and meta descriptions, H1, HTTPS, sitemap and robots issues, with a 0-100 health score. Available to subscribed members on every StampGrowth plan, trial included, enabled by our team on request.',
         ]);
     }
 
     public function pricing(): void
     {
+        if ($this->maybeMarkdown('/pricing')) return;
         View::render('marketing/pricing', [
-            'title' => 'Stamp Card App Pricing from $9.99/mo | StampGrowth',
-            'metaDescription' => 'LITE $9.99, GROWTH $29.99, PREMIUM $79.99 a month. 14-day trial with $0 today — your card is charged only if you stay. Quarterly saves 10%, yearly gives 2 months free.',
+            'title' => 'Pricing — Reviews $24.99, Stamp Cards from $9.99/mo | StampGrowth',
+            'metaDescription' => 'REVIEWS $24.99 for reviews only, plus LITE $9.99, GROWTH $29.99 and PREMIUM $79.99 a month for the stamp card. 14-day trial with $0 today — your card is charged only if you stay. Quarterly saves 10%, yearly gives 2 months free.',
             'plans' => $this->plans(),
             'founding' => GrowthData::foundingOffer(),
         ]);
@@ -125,12 +188,16 @@ class HomeController
 
     public function faq(): void
     {
+        if ($this->maybeMarkdown('/faq')) return;
         View::render('marketing/faq', ['title' => 'Digital Stamp Card FAQ — Trials, Stamps, Billing | StampGrowth', 'metaDescription' => 'Do customers need an app? How do stamps, the 14-day trial, referrals and cancellation work? Straight answers about StampGrowth.']);
     }
 
     public function contact(): void
     {
-        View::render('marketing/contact', ['title' => 'Contact StampGrowth — Talk to a Human', 'metaDescription' => 'Questions about digital stamp cards for your shop? Message the StampGrowth team; we usually reply within one business day.']);
+        if ($this->maybeMarkdown('/contact')) return;
+        $contactError = $_SESSION['_contact_error'] ?? null;
+        unset($_SESSION['_contact_error']);
+        View::render('marketing/contact', ['title' => 'Contact StampGrowth — Talk to a Human', 'metaDescription' => 'Questions about digital stamp cards for your shop? Message the StampGrowth team; we usually reply within one business day.', 'contactError' => $contactError]);
     }
 
     public function contactSubmit(): void
@@ -141,7 +208,16 @@ class HomeController
         $subject = trim((string)input('subject'));
         $message = trim((string)input('message'));
         if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || $message === '') {
-            flash('danger', 'Please fill in your name, a valid email and a message.');
+            // 20261224c: return the error tied to the form, values kept.
+            $fields = [];
+            if ($name === '') $fields[] = 'name';
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) $fields[] = 'email';
+            if ($message === '') $fields[] = 'message';
+            $_SESSION['_contact_error'] = [
+                'message' => 'Please fill in your name, a valid email and a message.',
+                'fields' => $fields,
+                'values' => ['name' => $name, 'email' => $email, 'subject' => $subject, 'message' => $message],
+            ];
             redirect('/contact');
         }
         DB::insert('contact_messages', ['name' => $name, 'email' => $email, 'subject' => $subject, 'message' => $message]);
@@ -183,7 +259,7 @@ class HomeController
     {
         header('Content-Type: application/xml; charset=UTF-8');
         header('Cache-Control: public, max-age=3600');
-        $urls = ['', 'features', 'pricing', 'compare', 'referral-program', 'google-maps', 'faq', 'contact', 'signup', 'terms', 'privacy', 'api-docs', 'mcp-docs'];
+        $urls = ['', 'features', 'pricing', 'compare', 'referral-program', 'google-maps', 'google-reviews', 'review-kits', 'site-audit', 'faq', 'about', 'contact', 'signup', 'terms', 'privacy', 'api-docs', 'mcp-docs'];
         foreach (array_keys(ComparisonData::all()) as $slug) $urls[] = 'compare/' . $slug;
         try {
             // Store join pages (/b/{slug}) are QR destinations carrying
@@ -193,7 +269,7 @@ class HomeController
         echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
         echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
         foreach ($urls as $u) {
-            $prio = $u === '' ? '1.0' : (in_array($u, ['pricing','features','signup'], true) ? '0.9' : (str_starts_with($u, 'for/') || str_starts_with($u, 'compare') ? '0.8' : '0.6'));
+            $prio = $u === '' ? '1.0' : (in_array($u, ['pricing','features','signup','google-reviews','review-kits','site-audit'], true) ? '0.9' : (str_starts_with($u, 'for/') || str_starts_with($u, 'compare') ? '0.8' : '0.6'));
             echo '  <url><loc>' . e($u === '' ? rtrim(app_url(''), '/') . '/' : app_url($u)) . '</loc><lastmod>' . date('Y-m-d') . '</lastmod><changefreq>weekly</changefreq><priority>' . $prio . '</priority></url>' . "\n";
         }
         echo '</urlset>';
@@ -202,7 +278,7 @@ class HomeController
     public function compareIndex(): void
     {
         View::render('marketing/compare_index', [
-            'title' => 'StampGrowth vs Loopy Loyalty, Stamp Me & Square Loyalty',
+            'title' => 'StampGrowth vs Loopy Loyalty, Stamp Me, Square & TapFive',
             'metaDescription' => 'Honest comparisons of digital stamp card tools: pricing, wallet passes, POS integration, win-back automation and referrals — including where competitors win.',
             'comparisons' => ComparisonData::all(),
         ]);
@@ -216,7 +292,7 @@ class HomeController
         unset($others[$params['slug']]);
         View::render('marketing/compare', [
             'title' => 'StampGrowth vs ' . $c['name'] . ' — Pricing & Features Compared',
-            'metaDescription' => 'StampGrowth from $9.99/mo vs ' . $c['name'] . ' (' . $c['their_price'] . '). Feature-by-feature, with an honest list of where ' . $c['name'] . ' is better today.',
+            'metaDescription' => ($c['meta_price'] ?? 'StampGrowth from $9.99/mo') . ' vs ' . $c['name'] . ' (' . $c['their_price'] . '). Feature-by-feature, with an honest list of where ' . $c['name'] . ' is better today.',
             'c' => $c, 'others' => $others,
         ]);
     }
@@ -224,6 +300,31 @@ class HomeController
     public function apiDocs(): void
     {
         View::render('marketing/api_docs', ['title' => 'Loyalty API Documentation | StampGrowth', 'metaDescription' => 'REST API for customers, stamps, rewards and programs, with hashed keys, rate limits and webhooks. Included with PREMIUM.']);
+    }
+
+    /** About page (20261228a), linked from nav More + footer Company. */
+    public function about(): void
+    {
+        if ($this->maybeMarkdown('/about')) return;
+        View::render('marketing/about', [
+            'title' => 'About StampGrowth — Digital Stamp Cards by VYOM LLC',
+            'metaDescription' => 'StampGrowth is a digital stamp-card and Google review platform for independent local shops, operated by VYOM LLC. QR joining, no app download, honest limits stated up front.',
+        ]);
+    }
+
+    /** /llms.txt for agents (20261228a): summary + key links + limits. */
+    public function llmsTxt(): void
+    {
+        header('Content-Type: text/plain; charset=UTF-8');
+        header('Cache-Control: public, max-age=3600');
+        echo AgentReadyService::llmsTxt();
+    }
+
+    /** MCP Server Card (20261228a) at /.well-known/mcp/server-card.json. */
+    public function mcpServerCard(): void
+    {
+        header('Cache-Control: public, max-age=3600');
+        json_response(AgentReadyService::serverCard(\App\Controllers\McpController::serverVersion()));
     }
 
     public function mcpDocs(): void

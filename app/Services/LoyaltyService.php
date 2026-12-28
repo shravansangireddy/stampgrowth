@@ -10,6 +10,23 @@ use App\Core\DB;
 class LoyaltyService
 {
     // ---------- Pure logic (no DB) ----------
+
+    /** Mask a phone for list views: keep last 2 digits. */
+    public static function maskPhone(?string $phone): string
+    {
+        $digits = preg_replace('/\D/', '', (string)$phone);
+        if (strlen($digits) < 4) return $phone ? '•••' : '';
+        return '••• ••• ••' . substr($digits, -2);
+    }
+
+    /** Mask an email for list views: first letter + domain. */
+    public static function maskEmail(?string $email): string
+    {
+        $email = trim((string)$email);
+        if ($email === '' || !str_contains($email, '@')) return '';
+        [$local, $domain] = explode('@', $email, 2);
+        return substr($local, 0, 1) . '•••@' . $domain;
+    }
     public static function cooldownActive(?int $lastStampAt, int $cooldownMinutes, int $now): bool
     {
         if ($lastStampAt === null || $cooldownMinutes <= 0) return false;
@@ -84,10 +101,26 @@ class LoyaltyService
         return DB::one('SELECT * FROM loyalty_programs WHERE business_id=? AND is_active=1 ORDER BY id LIMIT 1', [$businessId]);
     }
 
+    /**
+     * The engine's own plan check (20261220e). Routes, the API and cron all
+     * check earlier with friendlier answers; this one exists so a path
+     * nobody thought of — a stale QR, an old webhook retry, a future
+     * endpoint — still cannot collect a member or move a stamp for a shop
+     * on REVIEWS. Reads stay open, because a downgrade keeps the data.
+     */
+    public static function assertLoyaltyPlan(int $businessId): void
+    {
+        if (!PlanService::hasLoyalty($businessId)) {
+            throw new \RuntimeException('This shop is on the REVIEWS plan, which covers Google reviews rather than a stamp card. Nothing was changed — the owner can switch to a loyalty plan in Billing, and any cards and customers from before are still there.');
+        }
+    }
+
     public static function ensureMembership(int $businessId, int $customerId): array
     {
         $row = DB::one('SELECT * FROM business_customers WHERE business_id=? AND customer_id=?', [$businessId, $customerId]);
+        // An existing membership is history, and history stays readable.
         if ($row) return $row;
+        self::assertLoyaltyPlan($businessId);
         $id = DB::insert('business_customers', ['business_id' => $businessId, 'customer_id' => $customerId, 'joined_at' => date('Y-m-d H:i:s')]);
         $customerRow = DB::one('SELECT * FROM customers WHERE id=?', [$customerId]);
         if ($customerRow) ReferralService::ensureCustomerCode($customerRow);
@@ -133,6 +166,7 @@ class LoyaltyService
         string $note = '', bool $skipAntiFraud = false, float $amountSpent = 0,
         bool $countAsVisit = true
     ): array {
+        self::assertLoyaltyPlan($businessId);
         $program = DB::one('SELECT * FROM loyalty_programs WHERE id=? AND business_id=?', [$programId, $businessId]);
         if (!$program) throw new \RuntimeException('Loyalty program not found for this business.');
         self::ensureMembership($businessId, $customerId);
@@ -380,11 +414,61 @@ class LoyaltyService
         if ($countAsVisit && in_array($source, ['scan', 'search', 'location_qr', 'api'], true)) {
             $result['winback'] = WinbackService::onReturn($businessId, $customerId, 'stamp');
         }
+        // Google review ask (migration 011), real visits only. A welcome,
+        // birthday, referral or win-back bonus isn't a visit anyone can
+        // review, and a manual correction at the till isn't either. The
+        // customer gets the same neutral choice of Google or private
+        // feedback whatever they'd rate us, and nothing about the stamp or
+        // reward depends on answering.
+        $result['review_request'] = null;
+        if ($countAsVisit && in_array($source, ['scan', 'search', 'location_qr', 'api'], true)) {
+            try {
+                if (!empty($result['rewards'])) {
+                    // A reward landing is the best moment to ask, and it works
+                    // for points and tiers too, which have no stamp count to
+                    // take a milestone from. It also wins outright: a card
+                    // completing usually crosses a stamp milestone in the same
+                    // breath, and that's still one visit and one ask.
+                    $result['review_request'] = ReviewService::createIfEligible(
+                        $businessId, $customerId, $locationId, 'reward_unlocked',
+                        (int)$result['rewards'][0]['id']
+                    );
+                } elseif ($program['type'] === 'stamp' && $quantity > 0) {
+                    $bizRow = DB::one('SELECT * FROM businesses WHERE id=?', [$businessId]);
+                    $milestoneStamps = isset($bizRow['review_milestone_stamps'])
+                        ? (int)$bizRow['review_milestone_stamps']
+                        : ReviewService::DEFAULT_MILESTONE_STAMPS;
+                    // Lifetime real stamps at this business, stamp programs
+                    // only — points rows carry quantity 0 and tier rows carry
+                    // visits, and neither is a stamp. Undone stamps don't
+                    // count. $quantity here is what actually landed, double-
+                    // stamp multiplier included, so subtracting it from the
+                    // new total is the total before this visit.
+                    $lifetime = (int)DB::scalar(
+                        "SELECT COALESCE(SUM(s.quantity),0) FROM stamps s
+                           JOIN loyalty_programs p ON p.id = s.program_id AND p.type='stamp'
+                          WHERE s.business_id=? AND s.customer_id=? AND s.is_undone=0
+                            AND s.source IN ('scan','search','location_qr','api')",
+                        [$businessId, $customerId]
+                    );
+                    if (ReviewService::milestoneReached($lifetime - $quantity, $quantity, $milestoneStamps)) {
+                        $result['review_request'] = ReviewService::createIfEligible(
+                            $businessId, $customerId, $locationId, 'milestone', (int)$result['stamp_id']
+                        );
+                    }
+                }
+            } catch (\Throwable $e) {
+                // createIfEligible() already swallows its own failures; this
+                // covers the milestone arithmetic above it. Either way the
+                // stamp is committed and stays that way.
+            }
+        }
         return $result;
     }
 
     public static function issueReward(int $businessId, int $customerId, array $program, ?int $cardId, ?string $description = null): array
     {
+        self::assertLoyaltyPlan($businessId);
         $code = strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
         $id = DB::insert('rewards', [
             'business_id' => $businessId,
@@ -403,6 +487,7 @@ class LoyaltyService
     /** Redeem by reward id or one-time code. Tenant-scoped. */
     public static function redeemReward(int $businessId, ?int $rewardId, ?string $code, ?int $staffId, ?int $locationId): array
     {
+        self::assertLoyaltyPlan($businessId);
         $reward = $rewardId
             ? DB::one('SELECT * FROM rewards WHERE id=? AND business_id=?', [$rewardId, $businessId])
             : DB::one('SELECT * FROM rewards WHERE code=? AND business_id=?', [strtoupper(trim((string)$code)), $businessId]);

@@ -7,16 +7,19 @@ use App\Core\DB;
 use App\Core\View;
 use App\Middleware\Middleware;
 use App\Services\AnalyticsService;
+use App\Services\SupportTicketService;
 use App\Services\ApiKeyService;
 use App\Services\AuditService;
 use App\Services\CampaignService;
 use App\Services\LoyaltyService;
 use App\Services\PdfService;
 use App\Services\PlanService;
+use App\Services\StaffInviteService;
 use App\Services\PushService;
 use App\Services\QrService;
 use App\Services\TotpService;
 use App\Services\OnboardingService;
+use App\Services\ReviewService;
 
 /** Business Owner admin dashboard. Every query is scoped by business_id. */
 class DashboardController
@@ -29,6 +32,7 @@ class DashboardController
     {
         $biz = $this->biz();
         $bid = (int)$biz['id'];
+        if (!PlanService::hasLoyalty($bid)) { $this->reviewsIndex($biz); return; }
         $kpis = AnalyticsService::kpis($bid);
         $topStaff = DB::all(
             'SELECT u.name, COUNT(*) AS stamps FROM stamps s JOIN users u ON u.id=s.staff_id
@@ -62,14 +66,84 @@ class DashboardController
             'announcement' => Middleware::announcement(),
             'advanced' => PlanService::hasFeature($bid, 'advanced_stats'),
             'checklist' => OnboardingService::checklist($biz),
-            'mapsCard' => [
-                'review_url' => \App\Services\FeedbackService::googleReviewUrl($biz),
-                'feedback' => DB::one(
-                    "SELECT COUNT(*) AS submitted, COALESCE(AVG(rating),0) AS avg_rating,
-                            COALESCE(SUM(redirected_to_google),0) AS google_redirects
-                     FROM feedback WHERE business_id=? AND status='submitted'", [$bid]
-                ) ?: ['submitted' => 0, 'avg_rating' => 0, 'google_redirects' => 0],
-            ],
+            'qr' => \App\Services\CardDesignService::qrSettings($biz),
+            'joinUrl' => app_url('j/' . $biz['slug']),
+            'phoneScanLink' => app_url('staff/cards'),
+            'mapsCard' => (function () use ($biz, $bid) {
+                $url = null; $stats = ['requests' => 0, 'clicks' => 0];
+                try { $url = ReviewService::reviewUrl($biz, null); } catch (\Throwable $e) {}
+                try { $stats = array_merge($stats, ReviewService::stats($bid)); } catch (\Throwable $e) {}
+                return [
+                    'review_url' => $url,
+                    'requests' => (int)$stats['requests'],
+                    'clicks' => (int)$stats['clicks'],
+                    'feedback' => DB::one(
+                        "SELECT COUNT(*) AS submitted, COALESCE(AVG(rating),0) AS avg_rating
+                         FROM feedback WHERE business_id=? AND status='submitted'", [$bid]
+                    ) ?: ['submitted' => 0, 'avg_rating' => 0],
+                ];
+            })(),
+        ], 'layouts/app');
+    }
+
+    /**
+     * REVIEWS home (20261220e): asks, clicks, notes, alerts, listing.
+     * None of the loyalty queries run — an empty stamp heatmap would make
+     * a reviews-only shop look like a failing loyalty shop.
+     */
+    private function reviewsIndex(array $biz): void
+    {
+        $bid = (int)$biz['id'];
+        // A REVIEWS shop that hasn't finished setup lands on the starter
+        // kit (20261220f). A dashboard of zeros doesn't tell anyone the
+        // Google link comes first. ?home=1 always gets the dashboard, and
+        // so does dismissing the kit, because a redirect you can't escape
+        // is a trap rather than onboarding.
+        $checklist = OnboardingService::checklist($biz);
+        if (empty($_GET['home']) && \App\Services\ReviewsStarterKitService::shouldLand(
+                false, !empty($checklist['complete']), !empty($checklist['dismissed']))) {
+            redirect('/dashboard/starter-kit');
+        }
+        $stats = ['requests' => 0, 'clicks' => 0, 'click_rate' => 0.0, 'recent' => []];
+        try { $stats = array_merge($stats, ReviewService::stats($bid)); } catch (\Throwable $e) {}
+        $last30 = ['asks' => 0, 'clicks' => 0];
+        try {
+            $row = DB::one("SELECT COUNT(*) AS asks, COALESCE(SUM(clicked_at IS NOT NULL),0) AS clicks
+                              FROM review_requests WHERE business_id=?
+                               AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)", [$bid]);
+            if ($row) $last30 = ['asks' => (int)$row['asks'], 'clicks' => (int)$row['clicks']];
+        } catch (\Throwable $e) {}
+        $alerts = ['open_new' => 0, 'open_snoozed' => 0, 'total' => 0];
+        try { $alerts = array_merge($alerts, \App\Services\ReviewAlertService::summary($bid, 30)); } catch (\Throwable $e) {}
+        $listings = []; $snapshots = [];
+        try { $listings = \App\Services\ReviewAlertService::monitoringState($bid); } catch (\Throwable $e) {}
+        try { $snapshots = \App\Services\ReviewSnapshotService::latestByListing(\App\Services\ReviewSnapshotService::history($bid)); } catch (\Throwable $e) {}
+        $reviewUrl = null;
+        try { $reviewUrl = ReviewService::reviewUrl($biz, null); } catch (\Throwable $e) {}
+        $monitoringConfigured = false; $connected = false; $places = false;
+        try { $monitoringConfigured = \App\Services\GoogleBusinessService::isConfigured(); } catch (\Throwable $e) {}
+        try { $connected = \App\Services\GoogleBusinessService::connection($bid) !== null; } catch (\Throwable $e) {}
+        try { $places = \App\Services\ReviewSnapshotService::placesConfigured(); } catch (\Throwable $e) {}
+        View::render('dashboard/index_reviews', [
+            'title' => 'Dashboard', 'business' => $biz,
+            'stats' => $stats, 'last30' => $last30, 'alerts' => $alerts,
+            'listings' => $listings, 'snapshots' => $snapshots,
+            'reviewUrl' => $reviewUrl,
+            'publicUrl' => ReviewService::publicUrl($biz['slug']),
+            'feedback' => DB::one(
+                "SELECT COUNT(*) AS submitted, COALESCE(AVG(rating),0) AS avg_rating,
+                        COALESCE(SUM(rating <= 3),0) AS low
+                   FROM feedback WHERE business_id=? AND status='submitted'", [$bid]
+            ) ?: ['submitted' => 0, 'avg_rating' => 0, 'low' => 0],
+            'recentNotes' => DB::all(
+                "SELECT rating, comment, created_at FROM feedback
+                  WHERE business_id=? AND status='submitted' ORDER BY id DESC LIMIT 5", [$bid]),
+            'monitoringConfigured' => $monitoringConfigured,
+            'monitoringConnected' => $connected, 'placesConfigured' => $places,
+            'subscription' => PlanService::subscription($bid),
+            'usage' => PlanService::usage($bid),
+            'announcement' => Middleware::announcement(),
+            'checklist' => $checklist,
         ], 'layouts/app');
     }
 
@@ -100,16 +174,48 @@ class DashboardController
              WHERE l.business_id=? GROUP BY l.id, l.name ORDER BY stamps DESC',
             [$bid]
         );
+        $period = AnalyticsService::validPeriod((string)input('period', '30d'));
         View::render('dashboard/stats', [
-            'title' => 'Advanced statistics', 'business' => $biz,
+            'title' => 'Statistics', 'business' => $biz,
             'cohorts' => $cohorts, 'churnRisk' => $churnRisk, 'churnDays' => $churnDays, 'perLocation' => $perLocation,
+            'period' => $period, 'periodStats' => AnalyticsService::periodStats($bid, $period),
+            'periods' => AnalyticsService::PERIODS,
         ], 'layouts/app');
+    }
+
+    /** Period statistics CSV (advanced stats, GROWTH+). */
+    public function exportStatsCsv(): void
+    {
+        $biz = $this->biz();
+        Middleware::guardFeature((int)$biz['id'], 'advanced_stats', 'Advanced statistics');
+        $period = AnalyticsService::validPeriod((string)input('period', '30d'));
+        $stats = AnalyticsService::periodStats((int)$biz['id'], $period);
+        header('Content-Type: text/csv');
+        header('Content-Disposition: attachment; filename="statistics-' . $period . '.csv"');
+        $out = fopen('php://output', 'w');
+        fputcsv($out, ['Statistic', 'Value', 'Period', 'From', 'To']);
+        $rows = [
+            ['Active customers', $stats['counts']['active_customers']],
+            ['New customers', $stats['counts']['new_customers']],
+            ['Stamps given', $stats['counts']['stamps']],
+            ['Rewards earned (full cards)', $stats['counts']['rewards_earned']],
+            ['Rewards claimed', $stats['counts']['rewards_redeemed']],
+            ['Average stamps per active customer', $stats['rates']['avg_stamps_per_customer']],
+            ['Retention rate % (earlier members who stamped)', $stats['rates']['retention_rate']],
+            ['Redemption rate % (claimed / earned in period)', $stats['rates']['redemption_rate']],
+        ];
+        foreach ($rows as $r) fputcsv($out, [$r[0], $r[1], $stats['label'], $stats['from'], $stats['to']]);
+        fputcsv($out, []);
+        fputcsv($out, ['Stamps over time', 'Stamps']);
+        foreach ($stats['series'] as $point) fputcsv($out, [$point['bucket'], (int)$point['stamps']]);
+        fclose($out);
+        exit;
     }
 
     public function exportCustomersCsv(): void
     {
         $biz = $this->biz();
-        Middleware::guardFeature((int)$biz['id'], 'advanced_stats', 'CSV export');
+        Middleware::guardFeature((int)$biz['id'], 'customer_export', 'CSV export');
         $rows = DB::all(
             'SELECT c.name, c.email, c.phone, c.birthday, bc.tags, bc.total_visits, bc.joined_at, bc.last_visit_at
              FROM business_customers bc JOIN customers c ON c.id=bc.customer_id WHERE bc.business_id=? ORDER BY c.name',
@@ -147,6 +253,7 @@ class DashboardController
             flash('danger', 'Stamps required must be a whole number between 2 and 50 (e.g. 5, 8, 10 or 12).');
             redirect('/dashboard/programs');
         }
+        [$reviewUrl, $placeId] = self::googleFields('/dashboard/locations');
         $data = [
             'name' => trim((string)input('name')) ?: 'Location',
             'address' => trim((string)input('address')) ?: null,
@@ -161,6 +268,17 @@ class DashboardController
             'is_active' => input('is_active') ? 1 : 0,
         ];
         if ($id) {
+            // Reactivation counts against the plan limit too (20261220e):
+            // otherwise a REVIEWS shop could add inactive locations and
+            // switch them all on. Existing active locations from a bigger
+            // plan stay active and editable — we don't switch a shop's
+            // listing off on downgrade — but nothing new comes on.
+            if (!empty($data['is_active'])) {
+                $current = DB::one('SELECT is_active FROM locations WHERE id=? AND business_id=?', [$id, $bid]);
+                if ($current && empty($current['is_active']) && !PlanService::canAddLocation($bid)) {
+                    Middleware::promptUpgrade($bid, 'locations');
+                }
+            }
             DB::update('locations', $data, 'id=? AND business_id=?', [$id, $bid]);
             flash('success', 'Location updated.');
         } else {
@@ -174,8 +292,14 @@ class DashboardController
         try {
             $locId = $id ?: (int)DB::scalar('SELECT MAX(id) FROM locations WHERE business_id=?', [$bid]);
             if ($locId) {
-                DB::update('locations', ['google_review_url' => trim((string)input('google_review_url')) ?: null],
+                DB::update('locations', ['google_review_url' => $reviewUrl],
                     'id=? AND business_id=?', [$locId, $bid]);
+                // Separate update so a missing google_place_id column
+                // (pre-migration) cannot lose the review link above.
+                try {
+                    DB::update('locations', ['google_place_id' => $placeId],
+                        'id=? AND business_id=?', [$locId, $bid]);
+                } catch (\Throwable $e) { /* pre-migration */ }
             }
         } catch (\Throwable $e) { /* pre-migration */ }
         AuditService::log('location.saved', $bid, 'location', $id ?: null);
@@ -211,6 +335,7 @@ class DashboardController
             'locations' => DB::all('SELECT * FROM locations WHERE business_id=? AND is_active=1', [$bid]),
             'usage' => PlanService::usage($bid),
             'roleControl' => PlanService::hasFeature($bid, 'role_control'),
+            'invitations' => StaffInviteService::pending($bid),
         ], 'layouts/app');
     }
 
@@ -282,6 +407,44 @@ class DashboardController
         DB::query("DELETE FROM business_users WHERE user_id=? AND business_id=? AND role<>'owner'", [(int)$params['id'], (int)$biz['id']]);
         DB::query('DELETE FROM staff_locations WHERE user_id=? AND business_id=?', [(int)$params['id'], (int)$biz['id']]);
         flash('success', 'Staff member removed.');
+        redirect('/dashboard/staff');
+    }
+
+    public function staffInvite(): void
+    {
+        Csrf::guard();
+        $biz = $this->biz(); $this->writable($biz);
+        try {
+            StaffInviteService::invite($biz, (int)Auth::id(), (string)input('name'), (string)input('email'),
+                (string)input('role'), (array)($_POST['location_ids'] ?? []));
+            flash('success', 'Invitation emailed. It works for ' . StaffInviteService::EXPIRY_DAYS . ' days — resend or cancel it below any time.');
+        } catch (\RuntimeException $e) {
+            flash('danger', $e->getMessage());
+        } catch (\Throwable $e) {
+            flash('danger', 'Could not send the invitation — has migration 020 been applied?');
+        }
+        redirect('/dashboard/staff');
+    }
+
+    public function staffInviteResend(array $params): void
+    {
+        Csrf::guard();
+        $biz = $this->biz(); $this->writable($biz);
+        try {
+            StaffInviteService::resend($biz, (int)$params['id']);
+            flash('success', 'Invitation resent — the old link no longer works.');
+        } catch (\Throwable $e) {
+            flash('danger', $e instanceof \RuntimeException ? $e->getMessage() : 'Could not resend that invitation.');
+        }
+        redirect('/dashboard/staff');
+    }
+
+    public function staffInviteCancel(array $params): void
+    {
+        Csrf::guard();
+        $biz = $this->biz(); $this->writable($biz);
+        try { StaffInviteService::cancel($biz, (int)$params['id']); flash('success', 'Invitation cancelled.'); }
+        catch (\Throwable $e) { flash('danger', 'Could not cancel that invitation.'); }
         redirect('/dashboard/staff');
     }
 
@@ -370,6 +533,9 @@ class DashboardController
         View::render('dashboard/customers', [
             'title' => 'Customers', 'business' => $biz, 'customers' => $customers, 'q' => $q,
             'programs' => DB::all('SELECT * FROM loyalty_programs WHERE business_id=? AND is_active=1', [$bid]),
+            'reviewLatest' => (function () use ($bid) {
+                try { return ReviewService::latestByCustomer($bid); } catch (\Throwable $e) { return []; }
+            })(),
         ], 'layouts/app');
     }
 
@@ -586,6 +752,11 @@ class DashboardController
         View::render('dashboard/branding', [
             'title' => 'Branding', 'business' => $biz,
             'customBranding' => PlanService::hasFeature((int)$biz['id'], 'custom_branding'),
+            // Logo alone is wider than custom branding (20261220h): the
+            // starter kit puts it on the counter card, so REVIEWS/GROWTH
+            // shops must be able to add one after onboarding too.
+            'canUploadLogo' => PlanService::canUploadLogo((int)$biz['id']),
+            'isReviewsOnly' => PlanService::planSlug((int)$biz['id']) === 'reviews',
             'locations' => DB::all('SELECT * FROM locations WHERE business_id=? AND is_active=1', [(int)$biz['id']]),
         ], 'layouts/app');
     }
@@ -604,11 +775,19 @@ class DashboardController
                 if (preg_match('/^#[0-9a-fA-F]{6}$/', (string)input($field))) $data[$field] = input($field);
             }
             $data['custom_domain'] = trim((string)input('custom_domain')) ?: null;
+        }
+        if (PlanService::canUploadLogo((int)$biz['id'])) {
             $logo = OnboardingController::handleLogoUpload();
             if ($logo) $data['logo_path'] = $logo;
         }
+        $websiteUrl = \App\Services\BusinessSetupService::normalizeWebsiteUrl((string)input('website_url'));
+        if ($websiteUrl === false) {
+            flash('danger', 'That website address does not look right — use something like https://yourshop.com. Nothing was saved.');
+            redirect('/dashboard/branding');
+        }
+        [$reviewUrl, $placeId] = self::googleFields('/dashboard/branding');
         try {
-            $data['google_review_url'] = trim((string)input('google_review_url')) ?: null;
+            $data['google_review_url'] = $reviewUrl;
             $data['avg_order_value'] = max(0, (float)input('avg_order_value', $biz['avg_order_value'] ?? 12));
             $data['referral_bonus_stamps'] = max(0, min(5, int_input('referral_bonus_stamps', 1)));
         } catch (\Throwable $e) {}
@@ -618,6 +797,12 @@ class DashboardController
             unset($data['google_review_url'], $data['avg_order_value'], $data['referral_bonus_stamps']);
             DB::update('businesses', $data, 'id=?', [(int)$biz['id']]);
         }
+        // Separate update: a missing google_place_id column (pre-migration)
+        // must not roll back the branding save above.
+        try { DB::update('businesses', ['website_url' => $websiteUrl], 'id=?', [(int)$biz['id']]); }
+        catch (\Throwable $e) { /* pre-migration 023 */ }
+        try { DB::update('businesses', ['google_place_id' => $placeId], 'id=?', [(int)$biz['id']]); }
+        catch (\Throwable $e) { /* pre-migration */ }
         AuditService::log('branding.updated', (int)$biz['id']);
         flash('success', 'Branding saved.');
         redirect('/dashboard/branding');
@@ -707,11 +892,14 @@ class DashboardController
         Middleware::guardFeature((int)$biz['id'], 'api_access', 'Webhooks');
         $url = trim((string)input('url'));
         if (!filter_var($url, FILTER_VALIDATE_URL)) { flash('danger', 'Enter a valid webhook URL.'); redirect('/dashboard/api-keys'); }
-        $events = array_intersect((array)($_POST['events'] ?? []), ['stamp.created', 'reward.redeemed']);
+        // The shared allowlist (WebhookService::EVENTS), so the checkboxes,
+        // the API and the docs can't offer different events. Nothing ticked
+        // still means the historical stamp/reward pair.
+        $events = \App\Services\WebhookService::normalizeEvents((array)($_POST['events'] ?? []));
         DB::insert('webhooks', [
             'business_id' => (int)$biz['id'], 'url' => $url,
             'secret' => 'whsec_' . bin2hex(random_bytes(16)),
-            'events' => $events ? implode(',', $events) : 'stamp.created,reward.redeemed',
+            'events' => implode(',', $events),
         ]);
         flash('success', 'Webhook added.');
         redirect('/dashboard/api-keys');
@@ -788,9 +976,21 @@ class DashboardController
     {
         $biz = $this->biz();
         $priority = PlanService::hasFeature((int)$biz['id'], 'priority_support');
+        $status = in_array(input('status'), ['open', 'pending', 'closed'], true) ? input('status') : '';
+        $category = isset(SupportTicketService::CATEGORIES[(string)input('category')]) ? (string)input('category') : '';
+        $where = 'business_id=?'; $params = [(int)$biz['id']];
+        if ($status !== '') { $where .= ' AND status=?'; $params[] = $status; }
+        if ($category !== '') {
+            try {
+                $tickets = DB::all("SELECT * FROM support_tickets WHERE $where AND category=? ORDER BY id DESC", [...$params, $category]);
+            } catch (\Throwable $e) { $tickets = []; } // pre-migration 020: no categories yet
+        } else {
+            $tickets = DB::all("SELECT * FROM support_tickets WHERE $where ORDER BY id DESC", $params);
+        }
         View::render('dashboard/tickets', [
             'title' => 'Support', 'business' => $biz, 'prioritySupport' => $priority,
-            'tickets' => DB::all('SELECT * FROM support_tickets WHERE business_id=? ORDER BY id DESC', [(int)$biz['id']]),
+            'tickets' => $tickets, 'status' => $status, 'category' => $category,
+            'categories' => SupportTicketService::CATEGORIES,
         ], 'layouts/app');
     }
 
@@ -799,16 +999,24 @@ class DashboardController
         Csrf::guard();
         $biz = $this->biz();
         $priority = PlanService::hasFeature((int)$biz['id'], 'priority_support') ? 'high' : 'normal';
-        $id = DB::insert('support_tickets', [
+        $data = [
             'business_id' => (int)$biz['id'],
             'user_id' => (int)Auth::user()['id'],
             'subject' => trim((string)input('subject')) ?: 'Support request',
             'body' => trim((string)input('body')),
             'priority' => $priority,
             'status' => 'open',
-        ]);
+        ];
+        $category = SupportTicketService::validCategory((string)input('category'));
+        try {
+            $id = DB::insert('support_tickets', $data + ['category' => $category]);
+        } catch (\Throwable $e) {
+            $id = DB::insert('support_tickets', $data); // pre-migration 020
+        }
+        $ticket = DB::one('SELECT * FROM support_tickets WHERE id=?', [$id]) ?: ($data + ['id' => $id, 'category' => $category]);
+        try { SupportTicketService::notifyNewTicket($ticket, $biz, (string)Auth::user()['email']); } catch (\Throwable $e) {}
         DB::insert('ticket_messages', ['ticket_id' => $id, 'user_id' => (int)Auth::user()['id'], 'body' => trim((string)input('body'))]);
-        flash('success', 'Ticket opened' . ($priority === 'high' ? ' with PREMIUM priority' : '') . '. We will reply by email.');
+        flash('success', 'Ticket ' . SupportTicketService::number($ticket) . ' opened' . ($priority === 'high' ? ' with PREMIUM priority' : '') . '. We will reply by email.');
         redirect('/dashboard/support');
     }
 
@@ -828,10 +1036,31 @@ class DashboardController
     {
         $biz = $this->biz();
         $ticket = DB::one('SELECT * FROM support_tickets WHERE id=? AND business_id=?', [(int)$params['id'], (int)$biz['id']]);
-        if (!$ticket) { http_response_code(404); echo 'Ticket not found.'; return; }
+        if (!$ticket) { Middleware::notFound('Ticket not found.'); return; }
         View::render('dashboard/ticket_view', [
-            'title' => 'Ticket #' . $ticket['id'], 'business' => $biz, 'ticket' => $ticket,
+            'title' => 'Ticket ' . SupportTicketService::number($ticket), 'business' => $biz, 'ticket' => $ticket,
             'messages' => DB::all('SELECT tm.*, u.name FROM ticket_messages tm JOIN users u ON u.id=tm.user_id WHERE tm.ticket_id=? AND tm.is_internal=0 ORDER BY tm.id', [(int)$ticket['id']]),
         ], 'layouts/app');
+    }
+    /**
+     * Validate the Google review link + Place ID from a form. A non-empty
+     * link that is not a Google link stops the whole save with a clear
+     * error, so a typo can never silently replace a working link.
+     * Returns [?string $url, ?string $placeId].
+     */
+    private static function googleFields(string $backTo): array
+    {
+        $urlInput = trim((string)input('google_review_url'));
+        $url = $urlInput === '' ? null : ReviewService::validateReviewUrl($urlInput);
+        if ($urlInput !== '' && $url === null) {
+            flash('danger', 'That Google review link does not look like a Google link (g.page, google.com/maps or maps.app.goo.gl), so nothing was saved. Copy the review link from your Google Business Profile and try again.');
+            redirect($backTo);
+        }
+        $placeId = trim((string)input('google_place_id')) ?: null;
+        if ($placeId !== null && !preg_match('/^[A-Za-z0-9_\-]{5,255}$/', $placeId)) {
+            flash('danger', 'That Google Place ID does not look right — it is a short code like ChIJ… with no spaces or web address in it. Nothing was saved.');
+            redirect($backTo);
+        }
+        return [$url, $placeId];
     }
 }

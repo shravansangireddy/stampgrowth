@@ -1,6 +1,6 @@
 <div class="d-flex justify-content-between flex-wrap gap-2">
   <h1 class="h3 fw-bold">Activity / audit logs</h1>
-  <form method="get" class="d-flex gap-2"><input name="action" value="<?= e($action) ?>" class="form-control" placeholder="Filter action, e.g. stamp"><button class="btn btn-outline-primary">Filter</button></form>
+  <form method="get" class="d-flex gap-2"><input name="action" value="<?= e($action) ?>" class="form-control" placeholder="Filter action, e.g. stamp" aria-label="Filter action, e.g. stamp"><button class="btn btn-outline-primary">Filter</button></form>
 </div>
 <div class="card border-0 shadow-sm"><div class="card-body table-responsive">
 <table class="table table-sm align-middle mb-0">

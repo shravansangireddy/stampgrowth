@@ -21,6 +21,8 @@ INSERT INTO plan_features (plan_id, feature_key, feature_value, label) VALUES
 (1,'google_maps','0','Google Maps listing link'),
 (1,'role_control','0','User role control'),
 (1,'advanced_stats','0','Advanced statistics'),
+(1,'customer_export','1','Customer list CSV export'),
+(1,'site_audit','1','Website Site Audit (subscribed members, enabled on request)'),
 (1,'email_campaigns','0','Email campaigns'),
 (1,'geofence','0','Nearby-customer notifications (geofence)'),
 (1,'priority_support','0','Priority support'),
@@ -33,6 +35,8 @@ INSERT INTO plan_features (plan_id, feature_key, feature_value, label) VALUES
 (2,'google_maps','1','Google Maps listing link'),
 (2,'role_control','1','User role control'),
 (2,'advanced_stats','1','Advanced statistics'),
+(2,'customer_export','1','Customer list CSV export'),
+(2,'site_audit','1','Website Site Audit (subscribed members, enabled on request)'),
 (2,'email_campaigns','1','Email campaigns'),
 (2,'geofence','0','Nearby-customer notifications (geofence)'),
 (2,'priority_support','0','Priority support'),
@@ -45,6 +49,8 @@ INSERT INTO plan_features (plan_id, feature_key, feature_value, label) VALUES
 (3,'google_maps','1','Google Maps listing link'),
 (3,'role_control','1','User role control'),
 (3,'advanced_stats','1','Advanced statistics'),
+(3,'customer_export','1','Customer list CSV export'),
+(3,'site_audit','1','Website Site Audit (subscribed members, enabled on request)'),
 (3,'email_campaigns','1','Email campaigns'),
 (3,'geofence','1','Nearby-customer notifications (geofence)'),
 (3,'priority_support','1','Priority support'),
@@ -1751,7 +1757,7 @@ INSERT INTO niche_pages (slug,title,headline,subheadline,copy_html,image_url,tes
  '<p>Coffee is a habit business. Reward the habit: stamps for every cup, points for beans and merch, and a nudge when a regular misses their usual morning.</p><ul><li>Stamp or points-per-dollar programs</li><li>Slow-hour nearby notifications (PREMIUM)</li><li>Bronze / Silver / Gold tiers for your best regulars</li></ul>',
  'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?w=1200','Daniel Kim','Daily Grind Coffee','Our free-coffee card finally replaced the paper ones people kept losing.','Start my coffee shop trial',2),
 ('salons','Loyalty cards for salons & barbers','Rebookings that book themselves','Reward every visit and bring clients back before their next cut is due.',
- '<p>Chairs earn when they are full. LoyaltyStamp rewards repeat visits, sends birthday treats, and reminds lapsed clients it is time for a refresh.</p><ul><li>Visit tiers with per-tier perks</li><li>Post-visit feedback that routes happy clients to Google reviews</li><li>Referral stamps for bring-a-friend offers</li></ul>',
+ '<p>Chairs earn when they are full. LoyaltyStamp rewards repeat visits, sends birthday treats, and reminds lapsed clients it is time for a refresh.</p><ul><li>Visit tiers with per-tier perks</li><li>Post-visit review requests that ask every client the same way, with private feedback alongside the Google option</li><li>Referral stamps for bring-a-friend offers</li></ul>',
  'https://images.unsplash.com/photo-1560066984-138dadb4c035?w=1200','Priya Nair','Glow Studio Salon','Clients actually ask how many stamps they have — that never happened with paper cards.','Start my salon trial',3),
 ('car-wash','Loyalty cards for car washes','Clean cars, loyal drivers','Wash clubs without the plastic membership card.',
  '<p>Drivers scan, join in seconds, and earn a free wash after a set number of visits. Slow Tuesday? A nearby notification fills the bay.</p><ul><li>Fast QR join at the pay station</li><li>Double-stamp slow-day windows</li><li>Retention dashboard with churn-risk list</li></ul>',
@@ -1810,7 +1816,7 @@ SELECT id,'scoop-smile-results','How Scoop & Smile turned scoops into regulars',
  'published',NOW(),NOW() FROM businesses WHERE slug='scoop-smile'
 ON DUPLICATE KEY UPDATE title=VALUES(title), summary=VALUES(summary), metrics_json=VALUES(metrics_json), status='published';
 
--- Sample feedback (private low rating + public high ratings).
+-- Sample feedback (low private rating + high rating that clicked through to Google).
 INSERT INTO feedback (business_id,customer_id,token,rating,comment,status,is_private,redirected_to_google,submitted_at)
 SELECT b.id, c.id, 'demo-feedback-5star', 5, 'Best scoops in Charlotte!', 'submitted', 0, 1, NOW()
 FROM businesses b JOIN customers c ON c.email='customer@demo.test' WHERE b.slug='scoop-smile'
@@ -1828,7 +1834,7 @@ INSERT INTO crm_leads (name,business_name,email,phone,source,status,next_follow_
 ('Liam Patel','Patel Car Wash','liam@patelwash.example','704-555-0114','signup','paid',NULL,'On GROWTH, happy with double-stamp Tuesdays.'),
 ('Sofia Rossi','Rossi Gelato','sofia@rossigelato.example','704-555-0115','contact_form','churned',NULL,'Churned: seasonal closure, revisit in spring.'),
 ('Ethan Wright','Wright Fitness Cafe','ethan@wrightcafe.example','704-555-0116','niche_page','lead',DATE_SUB(NOW(),INTERVAL 1 DAY),'Follow-up overdue — call today.'),
-('Isabella Moore','Moore Salon','isabella@mooresalon.example','704-555-0117','referral','demo',DATE_ADD(NOW(),INTERVAL 4 DAY),'Wants Google review routing.')
+('Isabella Moore','Moore Salon','isabella@mooresalon.example','704-555-0117','referral','demo',DATE_ADD(NOW(),INTERVAL 4 DAY),'Wants Google review requests.')
 ON DUPLICATE KEY UPDATE name=VALUES(name), business_name=VALUES(business_name), status=VALUES(status), notes=VALUES(notes);
 
 -- Onboarding drip email templates (days 0/1/3/7/12/14).
@@ -1855,7 +1861,7 @@ ON DUPLICATE KEY UPDATE feature_value=VALUES(feature_value), label=VALUES(label)
 -- Growth notification templates (business referral credit + private feedback alert).
 INSERT INTO email_templates (slug,name,subject,body_html) VALUES
 ('referral_credit','Referral bonus earned','🎁 You earned 6 months free!','<p>Hi {{name}},</p><p><strong>{{referred}}</strong> just made their first LoyaltyStamp package payment through your referral link. You have earned <strong>{{amount}}</strong> — applied automatically, one free month at each renewal as a $0 invoice. Track your balance in Dashboard → Referrals.</p>'),
-('feedback_low','Private low-rating feedback','New private feedback at {{business}}','<p>Hi {{name}},</p><p>A customer rated their reward visit <strong>{{rating}} stars</strong> and left this private comment:</p><blockquote>{{comment}}</blockquote><p>See all feedback in Dashboard → Feedback. Low ratings are never sent to Google.</p>')
+('feedback_low','Private low-rating feedback','New private feedback at {{business}}','<p>Hi {{name}},</p><p>A customer rated their reward visit <strong>{{rating}} stars</strong> and left this private comment:</p><blockquote>{{comment}}</blockquote><p>See all feedback in Dashboard → Feedback. Every customer is offered the same choice — a Google review or private feedback, side by side — so this customer may still post publicly. A quick, kind follow-up is worth it.</p>')
 ON DUPLICATE KEY UPDATE name=VALUES(name), subject=VALUES(subject), body_html=VALUES(body_html);
 
 -- Card designer demo designs + milestone pushes (build 20261213c).
@@ -1971,3 +1977,146 @@ JOIN (
   UNION ALL SELECT 5,'sms','B','demo',1,'Hi Leo, we added 1 free stamp to your Scoop & Smile Ice Cream card. STOP to opt out'
   UNION ALL SELECT -1,'sms','A','demo',0,'Welcome back, Leo! Double stamps applied at Scoop & Smile Ice Cream.'
 ) s ON 1=1;
+
+-- Review alerts (build 20261220c, migration 013): Google listing monitoring
+-- and the alerts inbox are GROWTH+. Review collection itself, manual
+-- snapshots and the private-feedback email stay on every plan. Keyed on slug,
+-- matching the migration, so a fresh install and a migrated one agree.
+INSERT INTO plan_features (plan_id, feature_key, feature_value, label)
+SELECT p.id, 'review_alerts',
+       CASE p.slug WHEN 'lite' THEN '0' WHEN 'growth' THEN '1' WHEN 'premium' THEN '1' END,
+       'Review alerts inbox (Google listing monitoring)'
+  FROM plans p
+ WHERE p.slug IN ('lite','growth','premium')
+ON DUPLICATE KEY UPDATE feature_value=VALUES(feature_value), label=VALUES(label);
+
+-- Business Profile monitoring + AI drafts (build 20261220d, migration 014).
+-- GROWTH and PREMIUM connect Google and read real reviews; ai_reply_drafts'
+-- value is the monthly draft allowance rather than a boolean, because
+-- PlanService::hasFeature() treats anything but '0'/'' as on and one row
+-- answering both questions can't disagree with itself.
+INSERT INTO plan_features (plan_id, feature_key, feature_value, label)
+SELECT p.id, 'review_monitoring',
+       CASE p.slug WHEN 'lite' THEN '0' WHEN 'growth' THEN '1' WHEN 'premium' THEN '1' END,
+       'Google review monitoring (Business Profile sync, replies)'
+  FROM plans p
+ WHERE p.slug IN ('lite','growth','premium')
+ON DUPLICATE KEY UPDATE feature_value=VALUES(feature_value), label=VALUES(label);
+
+INSERT INTO plan_features (plan_id, feature_key, feature_value, label)
+SELECT p.id, 'ai_reply_drafts',
+       CASE p.slug WHEN 'lite' THEN '0' WHEN 'growth' THEN '50' WHEN 'premium' THEN '300' END,
+       'AI reply drafts per month'
+  FROM plans p
+ WHERE p.slug IN ('lite','growth','premium')
+ON DUPLICATE KEY UPDATE feature_value=VALUES(feature_value), label=VALUES(label);
+
+-- REVIEWS plan (build 20261220e, migration 015): reviews only, one
+-- location, $24.99 / $67.99 / $249.90. Same statements as the migration,
+-- so a fresh install and a migrated one agree.
+INSERT IGNORE INTO plans
+  (name, slug, description, price_monthly, price_quarterly, price_yearly,
+   max_locations, max_sellers, sort_order, is_active)
+VALUES
+  ('REVIEWS', 'reviews',
+   'Google reviews only, for one location: review QR and posters, private feedback, alerts, monitoring and AI reply drafts. No stamp card.',
+   24.99, 67.99, 249.90, 1, 0, 4, 1);
+
+-- The whole REVIEWS matrix, zeros included. A missing row and a row that
+-- says 0 look the same to hasFeature(), but only one of them shows an admin
+-- what the plan deliberately leaves out.
+INSERT IGNORE INTO plan_features (plan_id, feature_key, feature_value, label)
+  SELECT p.id, 'loyalty_program', '0', 'Digital stamp cards & loyalty programs' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'review_collection', '1', 'Google review QR, posters, NFC & private feedback' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'review_analytics', '1', 'Review analytics, breakdowns & CSV export' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'unlimited_stamps', '0', 'Unlimited stamps' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'basic_stats', '0', 'Basic statistics' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'notifications', '0', 'Customer notifications' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'program_changes', '0', 'Program changes' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'google_maps', '1', 'Google Maps listing link' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'role_control', '0', 'User role control' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'advanced_stats', '0', 'Advanced statistics' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'customer_export', '0', 'Customer list CSV export' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'site_audit', '1', 'Website Site Audit (subscribed members, enabled on request)' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'email_campaigns', '0', 'Email campaigns' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'geofence', '0', 'Nearby-customer notifications (geofence)' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'priority_support', '0', 'Priority support' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'api_access', '0', 'REST API access' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'custom_branding', '0', 'Custom branding (logo, colors, custom domain)' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'automations', '0', 'Automation rules engine' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'retention_dashboard', '0', 'Retention dashboard' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'review_alerts', '1', 'Review alerts inbox (Google listing monitoring)' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'review_monitoring', '1', 'Google review monitoring (Business Profile sync, replies)' FROM plans p WHERE p.slug='reviews'
+  UNION ALL
+  SELECT p.id, 'ai_reply_drafts', '50', 'AI reply drafts per month' FROM plans p WHERE p.slug='reviews';
+
+-- Existing plans: everyone keeps what they had, spelled out.
+INSERT IGNORE INTO plan_features (plan_id, feature_key, feature_value, label)
+SELECT p.id, 'loyalty_program', '1', 'Digital stamp cards & loyalty programs'
+  FROM plans p WHERE p.slug IN ('lite','growth','premium');
+
+INSERT IGNORE INTO plan_features (plan_id, feature_key, feature_value, label)
+SELECT p.id, 'review_collection', '1', 'Google review QR, posters, NFC & private feedback'
+  FROM plans p WHERE p.slug IN ('lite','growth','premium');
+
+-- Same split advanced_stats had: LITE keeps the basic numbers, GROWTH and
+-- PREMIUM keep the breakdowns and the CSV they already had.
+INSERT IGNORE INTO plan_features (plan_id, feature_key, feature_value, label)
+SELECT p.id, 'review_analytics',
+       CASE p.slug WHEN 'lite' THEN '0' WHEN 'growth' THEN '1' WHEN 'premium' THEN '1' END,
+       'Review analytics, breakdowns & CSV export'
+  FROM plans p WHERE p.slug IN ('lite','growth','premium');
+
+-- Review kit catalogue (017). INSERT IGNORE on slug, prices unconfirmed
+-- until Kalyani confirms them against a supplier quote.
+-- Proposed catalogue. INSERT IGNORE on the unique slug: a rerun can't reset
+-- Kalyani's later price edits, and a product she deactivates stays inactive.
+-- Descriptions promise nothing about materials, sizes or durability that a
+-- supplier hasn't confirmed yet — they describe the job each piece does.
+INSERT IGNORE INTO review_kit_products
+  (slug, name, tagline, description, mockup, price_cents, price_confirmed, contents_json, is_active, sort_order)
+VALUES
+  ('nfc-card', 'NFC Review Card',
+   'A tap-or-scan card staff can hand over with the bill',
+   'Card-sized and programmed to your own StampGrowth review page before it leaves us. Staff hand it over with the receipt, keep one by each till, or take it to a job site where there is no counter at all. The customer taps it with their phone or scans the QR — no app either way.',
+   'card', 1495, 0, NULL, 1, 10),
+  ('counter-stand', 'Counter Stand',
+   'The one that lives beside the till, where people already wait',
+   'A standing sign for the counter, programmed to your review page, with tap and QR on the same face. It does the asking at the moment people are waiting to pay, which is when the visit is still fresh and nobody has to be chased.',
+   'stand', 3995, 0, NULL, 1, 20),
+  ('sticker', 'Review Sticker',
+   'For tables, windows, menus and the door on the way out',
+   'A stick-on tap-or-scan disc for the places a stand will not fit: table edges, the window, a menu cover, the inside of the door. One per table means the ask happens where the meal happened, not only at the till.',
+   'sticker', 1495, 0, NULL, 1, 30),
+  ('plate', 'Wall Plate',
+   'A fixed plate for the wall by the exit or the waiting area',
+   'A rigid plate that mounts where people stand still for a minute — by the exit, in the waiting area, next to the collection point. Tap or scan, same review page, nothing to knock over or walk away with.',
+   'plate', 2995, 0, NULL, 1, 40),
+  ('counter-kit', 'Counter + Tables Kit',
+   'One stand, one card and two stickers for a single location',
+   'The sensible starting set for one shop: the stand asks at the till, the card travels with the bill, and two stickers cover tables or the window. Every piece is programmed to the same location, and your analytics still tell taps and scans apart.',
+   'bundle', 7495, 0, '{"counter-stand":1,"nfc-card":1,"sticker":2}', 1, 50),
+  ('team-cards', 'Team Cards (5)',
+   'Five NFC cards, so nobody has to go looking for the one card',
+   'Five of the tap-or-scan cards for teams that work away from a counter — drivers, fitters, cleaners, mobile services — or for a shop with several tills. All five point at the same location''s review page.',
+   'bundle', 5995, 0, '{"nfc-card":5}', 1, 60);

@@ -32,6 +32,8 @@ use App\Services\AnalyticsService;
 use App\Controllers\McpController;
 use App\Services\UpgradePromptService;
 use App\Services\TwilioVerifyService;
+use App\Services\ReviewService;
+use App\Services\FeatureCatalog;
 
 $passed = 0;
 $failed = 0;
@@ -162,10 +164,8 @@ check('nudge reward ready', LoyaltyService::progressNudge(10, 10) === 'Your rewa
 check('points nudge', LoyaltyService::pointsNudge(80, 100) === '20 points to your reward');
 check('stamp multiplier double window', LoyaltyService::stampMultiplier(true, 1) === 2);
 check('stamp multiplier takes max not stack', LoyaltyService::stampMultiplier(true, 2) === 2);
-check('feedback 5 stars -> Google', FeedbackService::routeForRating(5) === 'google');
-check('feedback 4 stars -> Google', FeedbackService::routeForRating(4) === 'google');
-check('feedback 3 stars -> private', FeedbackService::routeForRating(3) === 'private');
-check('feedback 1 star -> private', FeedbackService::routeForRating(1) === 'private');
+// The 4 rating-gating checks that lived here went with the gating itself
+// (20261220a); see the review section at the end of this file.
 $saturday3pm = strtotime('2026-12-12 15:00:00'); // Saturday
 check('slow hours inside window', GeofenceService::inSlowHours(['sat' => [14, 17]], $saturday3pm));
 check('slow hours outside window', !GeofenceService::inSlowHours(['sat' => [9, 12]], $saturday3pm));
@@ -178,7 +178,7 @@ check('phone validity', SmsService::isValidPhone('+1 555 000 1234') && !SmsServi
 
 
 echo "Card designer (20261213c)\n";
-check('six templates defined', count(CardDesignService::TEMPLATES) === 6
+check('ten templates defined', count(CardDesignService::TEMPLATES) === 10
     && isset(CardDesignService::TEMPLATES['paper'], CardDesignService::TEMPLATES['cafe'],
              CardDesignService::TEMPLATES['restaurant'], CardDesignService::TEMPLATES['beauty'],
              CardDesignService::TEMPLATES['ice-cream'], CardDesignService::TEMPLATES['salon']));
@@ -657,8 +657,23 @@ check('referral example clamps negatives',
 $routesPhp = file_get_contents(__DIR__ . '/../config/routes.php');
 check('public /referral-program route registered',
     str_contains($routesPhp, "\$router->get('/referral-program', [HomeController::class, 'referralProgram'])"));
-check('route count is 202',
-    substr_count($routesPhp, '$router->') === 202);
+// 214 after 20261220a; +14 in 20261220b (public review page x3, materials
+// x3, feedback export/handled, NFC + snapshots x4, review REST API x2);
+// +4 in 20261220c (review alerts inbox, preferences, snooze, handled).
+// 20261220d took it to 244 (Google monitoring connect/callback/discover/
+// map/sync/disconnect, Google reviews inbox + AI settings/draft/reply,
+// Pub/Sub) without updating this check, which is why it failed before
+// 20261220e started. 20261220e adds 4: /google-reviews, /onboarding/review,
+// /admin/reviews and /admin/reviews.csv.
+// 20261220f adds 6 starter-kit routes (kit page, Google link, alerts, step
+// tick, kit PDF, counter card PDF). 20261220g adds 14 for physical review
+// kits: the public catalogue, the owner's request/orders/detail/cancel/pay,
+// and the admin's orders/detail/programming sheet/status/notes/products.
+// 20261227a adds 5 Site Audit routes (public landing + member dashboard/add/run/delete).
+// 20261227b adds 1: Super Admin Site Audit enable toggle.
+// 20261228a adds 3: /about, /llms.txt, /.well-known/mcp/server-card.json.
+check('route count is 285',
+    substr_count($routesPhp, '$router->') === 285);
 
 echo "Feature catalog showcase (20261213k)\n";
 $catalog = \App\Services\FeatureCatalog::categories();
@@ -671,7 +686,7 @@ foreach ($catalog as $cat) {
     if (empty($cat['label']) || empty($cat['features'])) $catalogOk = false;
     foreach ($cat['features'] as $feature) {
         if (empty($feature['icon']) || empty($feature['title']) || empty($feature['benefit'])) $catalogOk = false;
-        if (!in_array($feature['badge'], [null, 'GROWTH+', 'PREMIUM'], true)) $catalogOk = false;
+        if (!in_array($feature['badge'], [null, 'GROWTH+', 'PREMIUM', 'SUBSCRIBED MEMBERS'], true)) $catalogOk = false;
     }
 }
 check('every catalog feature has icon, title, benefit and a valid plan badge', $catalogOk);
@@ -976,8 +991,8 @@ check('protocol negotiation echoes known versions, else latest',
     && McpController::negotiateVersion('1999-01-01') === '2025-06-18'
     && McpController::negotiateVersion(null) === '2025-06-18');
 $tools = McpController::tools();
-check('seven read-only tools, all annotated readOnly + non-destructive',
-    count($tools) === 7
+check('eight read-only tools (get_review_stats added 20261220b), all annotated readOnly + non-destructive',
+    count($tools) === 8
     && !array_filter($tools, fn($t) => empty($t['annotations']['readOnlyHint']) || !empty($t['annotations']['destructiveHint'])));
 check('no write tool exists (stamps/redeem/send stay in the dashboard)',
     !preg_match('/stamp|redeem|send|create|update|delete/i', implode(' ', array_column($tools, 'name'))));
@@ -1029,7 +1044,7 @@ check('REST: addStamp refuses customers who are not members',
     str_contains($apiPhp, 'api.stamp_denied_not_member')
     && strpos($apiPhp, 'api.stamp_denied_not_member') < strpos($apiPhp, 'LoyaltyService::addStamps'));
 check('REST: writes need staff scope, webhooks need full',
-    substr_count($apiPhp, "authenticate(['staff'])") === 3
+    substr_count($apiPhp, "authenticate(['staff'])") === 4 // + POST /api/v1/review-requests (20261220b)
     && substr_count($apiPhp, "authenticate(['full'])") === 3);
 check('MCP routes + docs registered',
     str_contains($routesPhp, "\$router->post('/mcp'") && str_contains($routesPhp, "'/mcp/health'")
@@ -1180,6 +1195,182 @@ check('admin page says where TWILIO_VERIFY_SID comes from',
     str_contains(file_get_contents(__DIR__ . '/../app/Views/admin/billing_config.php'), 'Verify → Services')
     && str_contains(file_get_contents(__DIR__ . '/../.env.example'), 'TWILIO_VERIFY_SID='));
 
+
+echo "Review collection, no gating (20261220a)\n";
+// Pure ReviewService logic plus file-content guards. There's no database in
+// this harness, so pending prompts / first click / dismissal are contract
+// checks on the wiring, not proof the queries run — that needs staging.
+check('review URL: g.page and friends come back unchanged',
+    ReviewService::validateReviewUrl('https://g.page/r/Cabc123XYZ/review') === 'https://g.page/r/Cabc123XYZ/review'
+    && ReviewService::validateReviewUrl('https://search.google.com/local/writereview?placeid=ChIJabc') !== null
+    && ReviewService::validateReviewUrl('https://www.google.com/maps/place/Scoop') !== null
+    && ReviewService::validateReviewUrl('https://maps.app.goo.gl/AbC123') !== null
+    && ReviewService::validateReviewUrl("  https://g.page/r/abc/review \n") === 'https://g.page/r/abc/review');
+check('review URL: plain http on a Google host is fine, Google redirects it',
+    ReviewService::validateReviewUrl('http://g.page/r/abc/review') === 'http://g.page/r/abc/review'
+    && ReviewService::validateReviewUrl('https://G.PAGE./r/abc/review') !== null);
+$badReviewUrls = ['javascript:alert(1)', 'JavaScript:alert(1)', 'data:text/html;base64,PHNjcmlwdD4=',
+    'https://evil.com/review', 'https://google.com.evil.com/review', 'https://evilgoogle.com/review',
+    'https://g.page.evil.com/r/abc', 'https://sub.g.page/r/abc', '//g.page/r/abc', 'g.page/r/abc',
+    'ftp://g.page/r/abc', 'https://user:pass@g.page/r/abc', "https://g.page/r/abc\r\nX-Injected: 1",
+    'https://g.page/r/a b', 'https://g.page/' . str_repeat('a', 600), '', '   '];
+$badAccepted = array_filter($badReviewUrls, fn($u) => ReviewService::validateReviewUrl($u) !== null);
+check('review URL: javascript:, evil.com, lookalikes and header tricks all rejected',
+    $badAccepted === [] && ReviewService::validateReviewUrl(null) === null);
+if ($badAccepted) echo '        accepted: ' . implode(' | ', $badAccepted) . "\n";
+check('Place ID builds the write-a-review link, and it passes URL validation',
+    ReviewService::urlFromPlaceId('ChIJN1t_tDeuEmsRUsoyG83frY4')
+        === 'https://search.google.com/local/writereview?placeid=ChIJN1t_tDeuEmsRUsoyG83frY4'
+    && ReviewService::validateReviewUrl(ReviewService::urlFromPlaceId('ChIJabc123'))
+        === ReviewService::urlFromPlaceId('ChIJabc123'));
+check('Place ID rejects pasted URLs and junk',
+    ReviewService::urlFromPlaceId('https://g.page/r/abc/review') === null
+    && ReviewService::urlFromPlaceId('ChIJ abc') === null
+    && ReviewService::urlFromPlaceId('ChIJ/abc') === null
+    && ReviewService::urlFromPlaceId('') === null
+    && ReviewService::urlFromPlaceId(null) === null);
+$reviewBiz = ['google_place_id' => 'ChIJBIZPLACE', 'google_review_url' => 'https://g.page/r/business/review'];
+$reviewLoc = ['google_place_id' => 'ChIJLOCPLACE', 'google_review_url' => 'https://g.page/r/location/review'];
+check('resolveUrl: location Place ID > location URL > business Place ID > business URL',
+    ReviewService::resolveUrl($reviewBiz, $reviewLoc) === 'https://search.google.com/local/writereview?placeid=ChIJLOCPLACE'
+    && ReviewService::resolveUrl($reviewBiz, ['google_place_id' => null] + $reviewLoc) === 'https://g.page/r/location/review'
+    && ReviewService::resolveUrl($reviewBiz, null) === 'https://search.google.com/local/writereview?placeid=ChIJBIZPLACE'
+    && ReviewService::resolveUrl(['google_place_id' => null] + $reviewBiz, null) === 'https://g.page/r/business/review');
+$atlanta = ['id' => 1, 'google_place_id' => 'ChIJATLANTA', 'google_review_url' => 'https://g.page/r/atlanta/review'];
+$charlotte = ['id' => 2, 'google_place_id' => null, 'google_review_url' => null];
+check('resolveUrl: a location with no link uses the business one, never another shop',
+    ReviewService::resolveUrl(['google_place_id' => null] + $reviewBiz, $charlotte) === 'https://g.page/r/business/review'
+    && ReviewService::resolveUrl(['google_place_id' => null, 'google_review_url' => null], $charlotte) === null
+    && ReviewService::resolveUrl($reviewBiz, $atlanta) === 'https://search.google.com/local/writereview?placeid=ChIJATLANTA');
+check('resolveUrl: invalid values fall through instead of ending the search',
+    ReviewService::resolveUrl(
+        ['google_place_id' => 'not a place id', 'google_review_url' => 'https://g.page/r/business/review'],
+        ['google_place_id' => 'https://evil.com/x', 'google_review_url' => 'javascript:alert(1)'])
+        === 'https://g.page/r/business/review'
+    && ReviewService::resolveUrl([], []) === null);
+$reviewNow = strtotime('2026-12-20 12:00:00');
+check('cooldown: 90 days default, 89 no / exactly 90 yes / 91 yes / never asked yes',
+    ReviewService::DEFAULT_COOLDOWN_DAYS === 90
+    && !ReviewService::cooldownEligible($reviewNow - 89 * 86400, 90, $reviewNow)
+    && !ReviewService::cooldownEligible($reviewNow - 90 * 86400 + 1, 90, $reviewNow)
+    && ReviewService::cooldownEligible($reviewNow - 90 * 86400, 90, $reviewNow)
+    && ReviewService::cooldownEligible($reviewNow - 91 * 86400, 90, $reviewNow)
+    && ReviewService::cooldownEligible(null, 90, $reviewNow));
+check('cooldown: 0 days turns it off, a future last ask blocks',
+    ReviewService::cooldownEligible($reviewNow, 0, $reviewNow)
+    && ReviewService::cooldownEligible($reviewNow, -5, $reviewNow)
+    && !ReviewService::cooldownEligible($reviewNow + 86400, 90, $reviewNow)
+    && !ReviewService::cooldownEligible($reviewNow, 90, $reviewNow));
+check('milestone: every multiple of 5, not just the first',
+    ReviewService::DEFAULT_MILESTONE_STAMPS === 5
+    && ReviewService::milestoneReached(4, 1, 5) && ReviewService::milestoneReached(9, 1, 5)
+    && ReviewService::milestoneReached(14, 1, 5) && ReviewService::milestoneReached(99, 1, 5)
+    && !ReviewService::milestoneReached(5, 4, 5) && !ReviewService::milestoneReached(0, 1, 5)
+    && !ReviewService::milestoneReached(11, 3, 5));
+check('milestone: crossing counts, one add is one ask, 0 means off',
+    ReviewService::milestoneReached(4, 2, 5) && ReviewService::milestoneReached(4, 6, 5)
+    && is_bool(ReviewService::milestoneReached(4, 6, 5))
+    && !ReviewService::milestoneReached(4, 1, 0) && !ReviewService::milestoneReached(4, 0, 5)
+    && !ReviewService::milestoneReached(5, -1, 5));
+$reviewSvc = file_get_contents(__DIR__ . '/../app/Services/ReviewService.php');
+$feedbackSvc = file_get_contents(__DIR__ . '/../app/Services/FeedbackService.php');
+check('gating gone: routeForRating deleted, no first-location fallback left',
+    !method_exists(FeedbackService::class, 'routeForRating')
+    && !str_contains($feedbackSvc, 'function routeForRating')
+    && !str_contains($feedbackSvc, 'ORDER BY id LIMIT 1')
+    && !str_contains($reviewSvc, 'ORDER BY id LIMIT 1')
+    && str_contains($feedbackSvc, 'ReviewService::reviewUrl'));
+$googleGatedByRating = false;
+foreach (['feedback_thanks.php', 'feedback.php'] as $view) {
+    $php = file_get_contents(__DIR__ . '/../app/Views/customer/' . $view);
+    if (!str_contains($php, 'Leave a Google review')
+        || !preg_match('/if \(!empty\(\$googleUrl\)\)/', $php)
+        || preg_match('/\$rating\s*(>=|<=|>|<)\s*[1-5]/', $php)) $googleGatedByRating = true;
+}
+check('gating gone: the Google button needs a listing, never a rating', !$googleGatedByRating);
+$feedbackPage = file_get_contents(__DIR__ . '/../app/Views/customer/feedback.php');
+check('same screen: private feedback and Google offered together, owner still alerted',
+    str_contains($feedbackPage, 'Send private feedback')
+    && str_contains($feedbackPage, 'Leave a Google review')
+    && !str_contains(file_get_contents(__DIR__ . '/../app/Controllers/GrowthController.php'), 'routeForRating')
+    && str_contains(file_get_contents(__DIR__ . '/../app/Controllers/GrowthController.php'), 'FeedbackService::alertOwner'));
+$gatingClaims = ['never sent to Google', 'Happy customers routed', 'Happy customers go to Google',
+    'routes happy', 'unhappy ones to you privately', 'Unhappy feedback stays private',
+    '4–5★ customers', '4–5 stars are invited', '4–5★ routed', '1–3★ stays private',
+    '1–3★ private', 'turn happy regulars into Google', 'happy customers are sent',
+    'sent to Google', 'Google review routing', 'review routing'];
+$copyFiles = array_map(fn($p) => 'app/Views/marketing/' . basename($p),
+    glob(__DIR__ . '/../app/Views/marketing/*.php') ?: []);
+$copyFiles = array_merge($copyFiles, ['app/Controllers/HomeController.php', 'app/Services/FeatureCatalog.php',
+    'app/Services/ComparisonData.php', 'app/Views/partials/seo.php',
+    'database/seed.sql', 'database/migrations/002_seed_demo.sql']);
+$gatingLeft = [];
+foreach ($copyFiles as $rel) {
+    $body = file_get_contents(__DIR__ . '/../' . $rel);
+    foreach ($gatingClaims as $claim) {
+        if (str_contains($body, $claim)) $gatingLeft[] = "$rel: $claim";
+    }
+}
+check('gating gone from marketing, comparison, SEO and seed copy', $gatingLeft === []);
+foreach ($gatingLeft as $left) echo "        still there: $left\n";
+$mapsPage = file_get_contents(__DIR__ . '/../app/Views/marketing/google_maps.php');
+check('google-maps page: triggers, 90-day cap, per-location, no incentives, clicks not reviews',
+    str_contains($mapsPage, 'every customer the same way') && str_contains($mapsPage, 'side by side')
+    && str_contains($mapsPage, '90 days') && str_contains($mapsPage, 'every 5 stamps')
+    && str_contains($mapsPage, 'Per-location review links')
+    && str_contains($mapsPage, 'no incentives for reviews')
+    && str_contains($mapsPage, 'no guaranteed Maps ranking')
+    && str_contains($mapsPage, 'Google does not tell us who finished a review')
+    && str_contains($mapsPage, 'Counter QR poster')
+    && str_contains($mapsPage, 'Public review page')
+    && str_contains($mapsPage, "order requests while supply is being set up")
+    && str_contains($mapsPage, 'Listing snapshots')
+    && str_contains($mapsPage, 'Still not live')
+    && str_contains($mapsPage, 'demo signing')
+    && !str_contains($mapsPage, 'Not yet'));
+check('merchant feature count excludes internal tools (86 of 96 total)',
+    FeatureCatalog::merchantCount() === 86 && FeatureCatalog::totalCount() === 96);
+$walletView = file_get_contents(__DIR__ . '/../app/Views/customer/wallet.php');
+$customerCtl = file_get_contents(__DIR__ . '/../app/Controllers/CustomerController.php');
+check('wallet prompt contract: tracked /r/ link, dismissible, marked shown when rendered',
+    str_contains($walletView, 'href="/r/<?= e($prompt[\'token\']) ?>"')
+    && str_contains($walletView, '/wallet/review-dismiss')
+    && !str_contains($walletView, 'g.page')
+    && str_contains($customerCtl, 'ReviewService::pendingForCustomer')
+    && str_contains($customerCtl, 'ReviewService::markShown')
+    && str_contains(file_get_contents(__DIR__ . '/../config/routes.php'), "'/wallet/review-dismiss'"));
+check('review DB contracts: one shared cooldown, first click/dismiss wins, rating never read',
+    str_contains($reviewSvc, 'MAX(created_at)) FROM review_requests WHERE business_id=? AND customer_id=?')
+    && str_contains($reviewSvc, 'rr.clicked_at IS NULL AND rr.dismissed_at IS NULL')
+    && str_contains($reviewSvc, 'clicked_at=COALESCE(clicked_at, NOW())')
+    && str_contains($reviewSvc, 'dismissed_at=COALESCE(dismissed_at, NOW())')
+    && str_contains($reviewSvc, 'WHERE token=? AND customer_id=?')
+    && str_contains($reviewSvc, 'UPDATE feedback SET redirected_to_google=1')
+    && !preg_match('/\$rating|rating\s*(>=|<=)/', $reviewSvc)
+    && ReviewService::TRIGGERS === ['redemption', 'reward_unlocked', 'milestone', 'manual']);
+$reviewSql = file_get_contents(__DIR__ . '/../database/migrations/011_review_collection.sql');
+check('migration 011 defaults match the copy and fixes the live owner-alert template',
+    str_contains($reviewSql, 'CREATE TABLE IF NOT EXISTS review_requests')
+    && str_contains($reviewSql, 'review_cooldown_days INT NOT NULL DEFAULT 90')
+    && str_contains($reviewSql, 'review_milestone_stamps INT NOT NULL DEFAULT 5')
+    && str_contains($reviewSql, "WHERE slug = 'feedback_low'"));
+
+require __DIR__ . '/ReviewsPlanChecks.php';
+require __DIR__ . '/StarterKitChecks.php';
+require __DIR__ . '/ReviewKitChecks.php';
+require __DIR__ . '/PlanChangeChecks.php';
+require __DIR__ . '/SocialLinksChecks.php';
+require __DIR__ . '/LoginAccessibilityChecks.php';
+require __DIR__ . '/AuditFixChecks.php';
+require __DIR__ . '/MinorAuditChecks.php';
+require __DIR__ . '/CopyAuditChecks.php';
+require __DIR__ . '/LiteExportChecks.php';
+require __DIR__ . '/DeveloperFixChecks.php';
+require __DIR__ . '/DesignPagesChecks.php';
+require __DIR__ . '/SnapshotFormChecks.php';
+require __DIR__ . '/SiteAuditChecks.php';
+require __DIR__ . '/AgentReadyChecks.php';
+require __DIR__ . '/BusinessSetupChecks.php';
 
 echo "\n$passed passed, $failed failed\n";
 exit($failed > 0 ? 1 : 0);

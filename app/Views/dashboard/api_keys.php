@@ -18,7 +18,7 @@
   </tbody></table>
   <form method="post" action="/dashboard/api-keys">
     <?= csrf_field() ?>
-    <div class="mb-2"><input name="name" class="form-control" placeholder="Key name, e.g. Claude analytics" required></div>
+    <div class="mb-2"><input name="name" class="form-control" placeholder="Key name, e.g. Claude analytics" required aria-label="Key name, e.g. Claude analytics"></div>
     <div class="mb-2 small">
       <?php foreach (\App\Services\ApiKeyService::SCOPES as $sc => $label): ?>
       <label class="form-check"><input type="checkbox" name="scopes[]" value="<?= e($sc) ?>" class="form-check-input"<?= $sc === 'analytics' ? ' checked' : '' ?>>
@@ -40,19 +40,24 @@
   </tbody></table>
   <form method="post" action="/dashboard/webhooks">
     <?= csrf_field() ?>
-    <div class="mb-2"><input name="url" type="url" class="form-control" placeholder="https://your-pos.example.com/hooks/loyalty" required></div>
-    <div class="d-flex gap-3 mb-2">
-      <label class="form-check"><input type="checkbox" name="events[]" value="stamp.created" class="form-check-input" checked> stamp.created</label>
-      <label class="form-check"><input type="checkbox" name="events[]" value="reward.redeemed" class="form-check-input" checked> reward.redeemed</label>
+    <div class="mb-2"><input name="url" type="url" class="form-control" placeholder="https://your-pos.example.com/hooks/loyalty" required aria-label="https://your-pos.example.com/hooks/loyalty"></div>
+    <div class="mb-2 small">
+      <?php foreach (\App\Services\WebhookService::EVENTS as $event => $label): ?>
+      <label class="form-check"><input type="checkbox" name="events[]" value="<?= e($event) ?>" class="form-check-input"<?= in_array($event, \App\Services\WebhookService::DEFAULT_EVENTS, true) ? ' checked' : '' ?>>
+        <code><?= e($event) ?></code> — <?= e($label) ?></label>
+      <?php endforeach; ?>
     </div>
     <button class="btn btn-primary">Add webhook</button>
-    <div class="form-text">Payloads are HMAC-signed; failures retry with exponential backoff.</div>
+    <div class="form-text">Payloads are HMAC-signed; failures retry with exponential backoff.
+    Review events carry ids and timestamps only — never a customer's name, email or phone,
+    and never the words they left you privately. A click means someone opened the Google
+    review page; Google doesn't tell anyone who actually reviewed.</div>
   </form>
 </div></div></div>
 </div>
 
 <div class="card border-0 shadow-sm mt-3"><div class="card-body">
-  <h2 class="h5">🤖 Ask an AI assistant about your shop (MCP)</h2>
+  <h2 class="h5"><span aria-hidden="true">🤖</span> Ask an AI assistant about your shop (MCP)</h2>
   <p class="text-muted small mb-2">StampGrowth runs a read-only <a href="/mcp-docs">MCP server</a> at
   <code><?= e(app_url('mcp')) ?></code>. Create a key above with the <code>analytics</code> scope, then connect:</p>
   <ul class="small">

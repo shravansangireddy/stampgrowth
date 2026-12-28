@@ -484,7 +484,7 @@ class ReferralService
                     StripeService::api('POST', '/v1/customers/' . $sub['stripe_customer_id'] . '/balance_transactions', [
                         'amount' => -(int)round($monthly * 100),
                         'currency' => 'usd',
-                        'description' => 'LoyaltyStamp referral bonus: 1 month free',
+                        'description' => 'StampGrowth referral bonus: 1 month free',
                     ]);
                     $note .= '; Stripe customer balance credited ' . money($monthly);
                 } catch (\Throwable $e) {

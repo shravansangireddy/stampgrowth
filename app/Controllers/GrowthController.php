@@ -18,10 +18,13 @@ use App\Services\OnboardingService;
 use App\Services\PlanService;
 use App\Services\ReferralService;
 use App\Services\RetentionService;
+use App\Services\ReviewAnalyticsService;
+use App\Services\ReviewService;
 use App\Services\SmsService;
 use App\Services\TierService;
 use App\Services\TwilioVerifyService;
 use App\Services\UpgradePromptService;
+use App\Services\WebhookService;
 
 /**
  * Growth features: referrals, upgrade prompts, onboarding checklist,
@@ -32,6 +35,61 @@ class GrowthController
 {
     private function biz(): array { return Middleware::requireOwner(); }
     private function writable(array $biz): void { Middleware::guardWritable((int)$biz['id']); }
+
+    // ---------- Public: /r/{...} short link (review token OR referral code) ----------
+    /**
+     * /r/ already served business referral codes before review requests
+     * existed, so one handler resolves both: a review token (long random
+     * token) wins, otherwise the value is treated as a referral code.
+     * Neither matching shows a friendly 404.
+     */
+    public function shortLink(array $params): void
+    {
+        $value = (string)($params['code'] ?? $params['token'] ?? '');
+        $click = null;
+        try { $click = ReviewService::recordClick($value); } catch (\Throwable $e) { $click = null; }
+        if ($click) {
+            if (!empty($click['url'])) {
+                header('Location: ' . $click['url'], true, 302);
+                exit;
+            }
+            // Real request, but the business no longer has a Google link set.
+            $this->reviewLinkProblem('no_url');
+            return;
+        }
+        // recordClick() also returns null when a real ask's Google listing
+        // has since been disconnected; that customer deserves the honest
+        // explanation rather than "bad link".
+        if (preg_match('/\A[a-f0-9]{48}\z/', $value)) {
+            try {
+                if (DB::one('SELECT id FROM review_requests WHERE token=?', [$value])) {
+                    $this->reviewLinkProblem('no_url');
+                    return;
+                }
+            } catch (\Throwable $e) {}
+            $this->reviewLinkProblem('invalid');
+            return;
+        }
+        $referrer = DB::one(
+            "SELECT id FROM businesses WHERE referral_code=? AND status='active'",
+            [strtoupper($value)]
+        );
+        // Referrals ride on the stamp card, so a reviews-only shop's old
+        // referral code doesn't keep earning free months (20261220e).
+        if ($referrer && PlanService::hasLoyalty((int)$referrer['id'])) { $this->referralLanding(['code' => $value]); return; }
+        $this->reviewLinkProblem('invalid');
+    }
+
+    /** GET /r/{token} alias kept for clarity; routing goes via shortLink(). */
+    public function reviewRedirect(array $params): void { $this->shortLink($params); }
+
+    private function reviewLinkProblem(string $reason): void
+    {
+        http_response_code(404);
+        View::render('customer/review_invalid', [
+            'title' => 'This link is not working', 'reason' => $reason,
+        ], 'layouts/wallet');
+    }
 
     // ---------- Public: business referral landing ----------
     public function referralLanding(array $params): void
@@ -130,6 +188,9 @@ class GrowthController
     public function checklist(): void
     {
         $biz = $this->biz();
+        // REVIEWS shops have the starter kit (20261220f), which carries the
+        // instructions and downloads this bare list never did.
+        if (!\App\Services\PlanService::hasLoyalty((int)$biz['id'])) redirect('/dashboard/starter-kit');
         View::render('dashboard/checklist', [
             'title' => 'Getting started', 'business' => $biz,
             'checklist' => OnboardingService::checklist($biz),
@@ -301,23 +362,166 @@ class GrowthController
         redirect('/dashboard/tiers');
     }
 
-    // ---------- Owner: feedback ----------
+    // ---------- Owner: feedback & Google review requests (all plans) ----------
+    /**
+     * Asks, clicks and the click rate are on every plan, because an owner
+     * shouldn't have to pay to find out whether the thing is working at
+     * all. The depth — breakdowns by trigger, source and location, response
+     * time, repeat-visit correlation, review-page joins and the CSV — is
+     * advanced_stats (GROWTH+), and the service doesn't even run those
+     * queries when the plan hasn't got it.
+     *
+     * The numbers follow ?range=; the two lists don't. A comment waiting
+     * for a reply shouldn't disappear because the owner switched the chart
+     * to seven days.
+     */
     public function feedback(): void
     {
         $biz = $this->biz();
-        $rows = self::safeAll(
-            "SELECT f.*, c.name AS customer_name FROM feedback f
-             LEFT JOIN customers c ON c.id=f.customer_id
-             WHERE f.business_id=? AND f.status='submitted' ORDER BY f.submitted_at DESC LIMIT 100",
-            [(int)$biz['id']]
-        );
-        $rated = array_filter($rows, fn($r) => $r['rating'] !== null);
-        $avg = $rated ? round(array_sum(array_column($rated, 'rating')) / count($rated), 2) : 0;
+        $bid = (int)$biz['id'];
+        $range = ReviewAnalyticsService::normalizeRange(input('range'));
+        $advanced = PlanService::hasFeature($bid, 'review_analytics');
+        $hasLoyalty = PlanService::hasLoyalty($bid);
+        try {
+            $rows = DB::all(
+                "SELECT f.*, c.name AS customer_name, l.name AS location_name FROM feedback f
+                 LEFT JOIN customers c ON c.id=f.customer_id
+                 LEFT JOIN locations l ON l.id=f.location_id AND l.business_id=f.business_id
+                 WHERE f.business_id=? AND f.status='submitted' ORDER BY f.submitted_at DESC LIMIT 100",
+                [$bid]
+            );
+        } catch (\Throwable $e) {
+            // Pre-011: feedback has no location_id yet.
+            $rows = self::safeAll(
+                "SELECT f.*, c.name AS customer_name FROM feedback f
+                 LEFT JOIN customers c ON c.id=f.customer_id
+                 WHERE f.business_id=? AND f.status='submitted' ORDER BY f.submitted_at DESC LIMIT 100",
+                [$bid]
+            );
+        }
+        $stats = ['requests' => 0, 'clicks' => 0, 'dismissed' => 0, 'click_rate' => 0, 'recent' => []];
+        try { $stats = array_merge($stats, ReviewService::stats($bid)); } catch (\Throwable $e) { /* pre-migration */ }
+        $analytics = ReviewAnalyticsService::dashboard($bid, $range, $advanced, $hasLoyalty);
+        $locations = DB::all('SELECT * FROM locations WHERE business_id=? ORDER BY id', [$bid]);
+        foreach ($locations as &$loc) {
+            $loc['effective_review_url'] = null;
+            try { $loc['effective_review_url'] = ReviewService::reviewUrl($biz, (int)$loc['id']); } catch (\Throwable $e) {}
+        }
+        unset($loc);
+        $businessUrl = null;
+        try { $businessUrl = ReviewService::reviewUrl($biz, null); } catch (\Throwable $e) {}
         View::render('dashboard/feedback', [
-            'title' => 'Customer feedback', 'business' => $biz,
-            'feedback' => $rows, 'avgRating' => $avg,
-            'googleReviewUrl' => FeedbackService::googleReviewUrl($biz),
+            'title' => 'Reviews & feedback', 'business' => $biz,
+            'feedback' => $rows,
+            'avgRating' => $analytics['feedback']['avg_rating'],
+            'googleReviewUrl' => $businessUrl,
+            'reviewStats' => $stats, 'locations' => $locations,
+            'analytics' => $analytics, 'range' => $range, 'advanced' => $advanced, 'hasLoyalty' => $hasLoyalty,
+            'ranges' => ReviewAnalyticsService::RANGES,
+            'publicReviewUrl' => !empty($biz['slug']) ? app_url('review/' . $biz['slug']) : null,
         ], 'layouts/app');
+    }
+
+    /**
+     * POST /dashboard/feedback/{id}/handled — "I've dealt with this one."
+     *
+     * On every plan, because replying to an unhappy customer isn't an
+     * analytics feature. Idempotent and tenant-scoped in the service: the
+     * first timestamp wins, and another shop's id reads as not found.
+     */
+    public function feedbackHandled(array $params): void
+    {
+        Csrf::guard();
+        $biz = $this->biz(); $this->writable($biz);
+        $range = ReviewAnalyticsService::normalizeRange(input('range'));
+        $id = (int)($params['id'] ?? 0);
+        $user = Auth::user();
+        $result = ReviewAnalyticsService::markHandled(
+            (int)$biz['id'], $id, isset($user['id']) ? (int)$user['id'] : null
+        );
+        if ($result === 'handled') {
+            AuditService::log('feedback.handled', (int)$biz['id'], 'feedback', $id);
+            flash('success', 'Marked handled. Your response time counts from when the comment arrived to now.');
+        } elseif ($result === 'already') {
+            flash('info', 'That one was already handled, so its original time still stands.');
+        } elseif ($result === 'unavailable') {
+            flash('warning', 'Marking feedback handled needs a database update that has not run yet. Nothing was changed.');
+        } else {
+            flash('danger', 'That feedback is not in this shop, or it has not been submitted yet.');
+        }
+        redirect('/dashboard/feedback?range=' . urlencode($range));
+    }
+
+    /**
+     * GET /dashboard/feedback/export.csv — the customers we asked, and
+     * whether they opened the Google link (GROWTH+).
+     *
+     * "Google link clicked at" is the last true thing we can say about a
+     * person, so the file never calls anyone a reviewer. Anonymous
+     * review-page scans aren't rows here either, because there is no
+     * customer behind them to list.
+     */
+    public function feedbackExportCsv(): void
+    {
+        $biz = $this->biz();
+        Middleware::guardFeature((int)$biz['id'], 'review_analytics', 'Review analytics');
+        $range = ReviewAnalyticsService::normalizeRange(input('range'));
+        $hasLoyalty = PlanService::hasLoyalty((int)$biz['id']);
+        $rows = ReviewAnalyticsService::exportRows(
+            (int)$biz['id'], ReviewAnalyticsService::rangeDays($range), 10000, $hasLoyalty
+        );
+        AuditService::log('review.exported', (int)$biz['id'], null, null, [
+            'range' => $range, 'rows' => count($rows),
+        ]);
+        $name = 'review-asks-' . ($range === 'all' ? 'all-time' : $range . 'd')
+            . '-' . date('Y-m-d') . '.csv';
+        header('Content-Type: text/csv; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="' . $name . '"');
+        header('Cache-Control: private, no-store');
+        header('X-Content-Type-Options: nosniff');
+        // BOM first, or Excel mangles accented customer names. Cells go
+        // through csvLine(), which neutralises spreadsheet formulas hiding
+        // in a customer-supplied name.
+        echo "\xEF\xBB\xBF";
+        foreach (ReviewAnalyticsService::exportCells($rows, $hasLoyalty) as $cells) {
+            echo ReviewAnalyticsService::csvLine($cells);
+        }
+        exit;
+    }
+
+    /** POST /dashboard/feedback/settings — review ask settings + business Google link. */
+    public function reviewSettingsSave(): void
+    {
+        Csrf::guard();
+        $biz = $this->biz(); $this->writable($biz);
+        $urlInput = trim((string)input('google_review_url'));
+        $url = $urlInput === '' ? null : ReviewService::validateReviewUrl($urlInput);
+        if ($urlInput !== '' && $url === null) {
+            flash('danger', 'That Google review link does not look like a Google link (g.page, google.com/maps or maps.app.goo.gl), so nothing was saved. Copy the review link from your Google Business Profile and try again.');
+            redirect('/dashboard/feedback');
+        }
+        $placeId = trim((string)input('google_place_id')) ?: null;
+        if ($placeId !== null && !preg_match('/^[A-Za-z0-9_\-]{5,255}$/', $placeId)) {
+            flash('danger', 'That Google Place ID does not look right — it is a short code like ChIJ… with no spaces or web address in it. Nothing was saved.');
+            redirect('/dashboard/feedback');
+        }
+        try {
+            DB::update('businesses', [
+                'review_enabled' => input('review_enabled') ? 1 : 0,
+                'review_cooldown_days' => max(0, min(365, int_input('review_cooldown_days', 90))),
+                'review_milestone_stamps' => max(0, min(100, int_input('review_milestone_stamps', 5))),
+                'google_place_id' => $placeId,
+                'google_review_url' => $url,
+            ], 'id=?', [(int)$biz['id']]);
+        } catch (\Throwable $e) {
+            // Pre-migration: keep the Google link itself saveable.
+            try { DB::update('businesses', ['google_review_url' => $url], 'id=?', [(int)$biz['id']]); } catch (\Throwable $e2) {}
+            flash('warning', 'Your Google review link was saved, but the review ask settings need a database update that has not run yet. Try again once it has.');
+            redirect('/dashboard/feedback');
+        }
+        AuditService::log('review.settings_updated', (int)$biz['id']);
+        flash('success', 'Review settings saved. Every customer gets the same ask, whatever rating they leave — nothing is tied to leaving a review.');
+        redirect('/dashboard/feedback');
     }
 
     // ---------- Owner: geofence settings (PREMIUM) ----------
@@ -392,14 +596,29 @@ class GrowthController
         exit;
     }
 
-    // ---------- Public: post-redemption feedback ----------
+    // ---------- Public: feedback (no rating gating, Phase 0) ----------
+    /**
+     * Everyone sees the same two options, side by side and before any
+     * rating is given: private feedback to the owner, and the public
+     * Google review link. The rating never changes what is offered.
+     */
     public function feedbackForm(array $params): void
     {
         $feedback = self::feedbackByToken($params['token']);
         if (!$feedback) { http_response_code(404); View::render('errors/404', ['title' => 'Link not found']); return; }
         $biz = DB::one('SELECT * FROM businesses WHERE id=?', [(int)$feedback['business_id']]);
+        if (($feedback['status'] ?? '') === 'submitted') {
+            View::render('customer/feedback_thanks', [
+                'title' => 'Thank you!', 'business' => $biz,
+                'rating' => (int)($feedback['rating'] ?? 0),
+                'hasComment' => trim((string)($feedback['comment'] ?? '')) !== '',
+                'googleUrl' => self::googleHrefForFeedback($biz, $feedback),
+            ], 'layouts/wallet');
+            return;
+        }
         View::render('customer/feedback', [
             'title' => 'How was your visit?', 'business' => $biz, 'feedback' => $feedback,
+            'googleUrl' => self::googleHrefForFeedback($biz, $feedback),
         ], 'layouts/wallet');
     }
 
@@ -407,36 +626,73 @@ class GrowthController
     {
         Csrf::guard();
         $feedback = self::feedbackByToken($params['token']);
-        if (!$feedback) { http_response_code(404); echo 'Link not found.'; return; }
-        if ($feedback['status'] === 'submitted') {
-            flash('info', 'Thanks — you already rated this visit.');
-            redirect('/wallet');
-        }
-        $rating = max(1, min(5, int_input('rating', 5)));
+        if (!$feedback) { Middleware::notFound('Link not found.'); return; }
         $biz = DB::one('SELECT * FROM businesses WHERE id=?', [(int)$feedback['business_id']]);
-        $route = FeedbackService::routeForRating($rating);
-        DB::update('feedback', [
-            'rating' => $rating,
-            'comment' => trim((string)input('comment')) ?: null,
-            'status' => 'submitted',
-            'is_private' => $route === 'private' ? 1 : 0,
-            'submitted_at' => date('Y-m-d H:i:s'),
-        ], 'id=?', [(int)$feedback['id']]);
-        $feedback = array_merge($feedback, ['rating' => $rating, 'comment' => trim((string)input('comment'))]);
-        if ($route === 'private') {
-            FeedbackService::alertOwner($feedback, $biz);
+        if (($feedback['status'] ?? '') === 'submitted') {
             View::render('customer/feedback_thanks', [
-                'title' => 'Thanks for telling us', 'business' => $biz, 'rating' => $rating, 'googleUrl' => null,
+                'title' => 'Thank you!', 'business' => $biz,
+                'rating' => (int)($feedback['rating'] ?? 0),
+                'hasComment' => trim((string)($feedback['comment'] ?? '')) !== '',
+                'googleUrl' => self::googleHrefForFeedback($biz, $feedback),
             ], 'layouts/wallet');
             return;
         }
-        $googleUrl = FeedbackService::googleReviewUrl($biz);
-        if ($googleUrl) {
-            DB::update('feedback', ['redirected_to_google' => 1], 'id=?', [(int)$feedback['id']]);
+        $rating = max(1, min(5, int_input('rating', 5)));
+        $comment = trim((string)input('comment'));
+        $submittedAt = date('Y-m-d H:i:s');
+        DB::update('feedback', [
+            'rating' => $rating,
+            'comment' => $comment !== '' ? $comment : null,
+            'status' => 'submitted',
+            // The written comment is private to the owner at every rating;
+            // is_private means "a private comment was left", not routing.
+            'is_private' => $comment !== '' ? 1 : 0,
+            'submitted_at' => $submittedAt,
+            // redirected_to_google is deliberately NOT set here: submitting
+            // feedback is not a Google click. Real clicks are recorded by
+            // ReviewService::recordClick() when /r/{token} is opened.
+        ], 'id=?', [(int)$feedback['id']]);
+        $feedback = array_merge($feedback, ['rating' => $rating, 'comment' => $comment]);
+        if ($rating <= 3) {
+            FeedbackService::alertOwner($feedback, $biz); // owner still hears about a bad visit
+        }
+        // feedback.submitted (20261220b). Only on this first submission —
+        // the already-submitted branch above returns before it — and
+        // deliberately thin: rating, location and whether a comment exists,
+        // never the comment itself or anything that identifies the customer.
+        // A webhook receiver having a bad day must not cost the customer
+        // their thank-you page, so failures stop here.
+        try {
+            WebhookService::dispatch((int)$biz['id'], 'feedback.submitted',
+                ReviewAnalyticsService::feedbackSubmittedPayload(
+                    $feedback, $rating, $comment !== '', $submittedAt));
+        } catch (\Throwable $e) {
+            error_log('feedback.submitted webhook failed: ' . $e->getMessage());
         }
         View::render('customer/feedback_thanks', [
-            'title' => 'Thank you!', 'business' => $biz, 'rating' => $rating, 'googleUrl' => $googleUrl,
+            'title' => 'Thank you!', 'business' => $biz, 'rating' => $rating,
+            'hasComment' => $comment !== '',
+            'googleUrl' => self::googleHrefForFeedback($biz, $feedback),
         ], 'layouts/wallet');
+    }
+
+    /**
+     * Google button target: the tracked /r/{token} link when a review
+     * request is linked to this feedback, otherwise the direct resolved
+     * Google URL for the feedback's location (no click is counted then).
+     */
+    private static function googleHrefForFeedback(array $biz, array $feedback): ?string
+    {
+        try {
+            $request = DB::one(
+                'SELECT token FROM review_requests WHERE feedback_id=? ORDER BY id DESC LIMIT 1',
+                [(int)$feedback['id']]
+            );
+            if (!empty($request['token'])) return '/r/' . $request['token'];
+        } catch (\Throwable $e) { /* pre-migration */ }
+        $locationId = !empty($feedback['location_id']) ? (int)$feedback['location_id'] : null;
+        try { return ReviewService::reviewUrl($biz, $locationId); }
+        catch (\Throwable $e) { return FeedbackService::googleReviewUrl($biz, $locationId); }
     }
 
     private static function feedbackByToken(string $token): ?array
@@ -453,6 +709,8 @@ class GrowthController
     {
         $biz = DB::one("SELECT * FROM businesses WHERE slug=? AND status='active'", [$params['slug']]);
         if (!$biz) { http_response_code(404); View::render('errors/404', ['title' => 'Business not found']); return; }
+        // No stamp card on REVIEWS: explain, and don't text anyone a code.
+        \App\Services\PlanAccessService::guardPublicLoyalty($biz);
         if (!empty($_GET['ref'])) $_SESSION['customer_ref_code'] = strtoupper((string)$_GET['ref']);
         $program = LoyaltyService::program((int)$biz['id']);
         $card = null;
@@ -480,7 +738,8 @@ class GrowthController
     {
         Csrf::guard();
         $biz = DB::one("SELECT * FROM businesses WHERE slug=? AND status='active'", [$params['slug']]);
-        if (!$biz) { http_response_code(404); echo 'Business not found.'; return; }
+        if (!$biz) { Middleware::notFound('Business not found.'); return; }
+        \App\Services\PlanAccessService::guardPublicLoyalty($biz, 403);
         $phone = SmsService::normalizePhone((string)input('phone'));
         if (!SmsService::isValidPhone($phone)) {
             flash('danger', 'Please enter a valid mobile number.');
@@ -586,7 +845,8 @@ class GrowthController
     {
         Csrf::guard();
         $biz = DB::one("SELECT * FROM businesses WHERE slug=? AND status='active'", [$params['slug']]);
-        if (!$biz) { http_response_code(404); echo 'Business not found.'; return; }
+        if (!$biz) { Middleware::notFound('Business not found.'); return; }
+        \App\Services\PlanAccessService::guardPublicLoyalty($biz, 403);
         $phone = SmsService::normalizePhone((string)input('phone', $_SESSION['sms_join']['phone'] ?? ''));
         $code = trim((string)input('code'));
         $provider = $_SESSION['sms_join']['provider']
@@ -647,6 +907,8 @@ class GrowthController
         }
         Auth::login($user);
         LoyaltyService::ensureMembership((int)$biz['id'], (int)$customer['id']);
+        // Joined after visiting the review page? Record it (never "reviewed").
+        ReviewService::attributeJoin((int)$biz['id'], (int)$customer['id']);
         if (!empty($_SESSION['customer_ref_code'])) {
             ReferralService::attributeCustomerJoin((int)$biz['id'], (int)$customer['id'], $_SESSION['customer_ref_code']);
             unset($_SESSION['customer_ref_code']);
@@ -664,6 +926,7 @@ class GrowthController
     {
         $biz = DB::one("SELECT * FROM businesses WHERE slug=? AND status='active'", [$params['slug']]);
         if (!$biz) { http_response_code(404); View::render('errors/404', ['title' => 'Business not found']); return; }
+        \App\Services\PlanAccessService::guardPublicLoyalty($biz, 200);
         $customer = Auth::customer();
         if (!$customer) redirect('/join/' . $biz['slug']);
         $program = LoyaltyService::program((int)$biz['id']);

@@ -12,11 +12,12 @@
 <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<link href="/assets/css/app.css?v=20261218b" rel="stylesheet">
+<link href="/assets/css/app.css?v=20261228d" rel="stylesheet">
 </head>
 <body class="wallet-bg">
 <a class="skip-link" href="#main">Skip to main content</a>
-<nav class="navbar navbar-dark" style="background:#6d28d9">
+<header>
+<nav class="navbar navbar-dark" aria-label="Account" style="background:#6d28d9">
   <div class="container" style="max-width:720px">
     <a class="navbar-brand fw-bold" href="/wallet">★ My cards</a>
     <div class="d-flex align-items-center gap-2">
@@ -25,12 +26,13 @@
     </div>
   </div>
 </nav>
+</header>
 <main id="main" tabindex="-1" class="container py-3" style="max-width:720px">
   <?php foreach (flashes() as $flash): ?><div role="<?= $flash['type']==='danger'?'alert':'status' ?>" class="alert alert-<?= e($flash['type']) ?>"><?= e($flash['message']) ?></div><?php endforeach; ?>
   <?= $content ?>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-<script src="/assets/js/app.js?v=20261218b"></script>
+<script src="/assets/js/app.js?v=20261228d"></script>
 <script>if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').catch(function(){});}</script>
 </body>
 </html>

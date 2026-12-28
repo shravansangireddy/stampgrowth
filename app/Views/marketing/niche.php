@@ -10,8 +10,8 @@
       </div>
       <p class="text-muted small mt-2">14-day free trial · $0 today, charged only after trial · Customers join by QR in ~10 seconds</p>
       <?php if (!empty($founding) && $founding['seats_left'] !== null && $founding['seats_left'] > 0): ?>
-      <div class="alert alert-warning mt-3">🎉 <strong>Founding members:</strong> <?= (int)$founding['discount_percent'] ?>% off with code
-        <code><?= e($founding['code']) ?></code> — only <strong><?= (int)$founding['seats_left'] ?></strong> of <?= (int)$founding['seats_total'] ?> seats left.</div>
+      <div class="alert alert-warning mt-3"><strong>Founding offer:</strong> <?= (int)$founding['discount_percent'] ?>% off your first payment (one time, after your trial) with code
+        <code><?= e($founding['code']) ?></code>.</div>
       <?php endif; ?>
     </div>
     <div class="col-lg-6">
@@ -36,7 +36,7 @@
         <ul class="list-unstyled mb-3">
           <?php foreach ($plans as $plan): ?>
           <li class="d-flex justify-content-between border-bottom py-2">
-            <span><strong><?= e($plan['name']) ?></strong> <span class="text-muted small"><?= e($plan['description']) ?></span></span>
+            <span><strong><?= e($plan['name']) ?></strong><?php if ($plan['slug'] === 'reviews'): ?> <span class="badge text-bg-primary">reviews only</span><?php endif; ?> <span class="text-muted small"><?= e($plan['description']) ?></span><?php if ($plan['slug'] === 'reviews'): ?> <a class="small" href="/google-reviews">What's in it</a><?php endif; ?></span>
             <strong>$<?= e(number_format((float)$plan['price_monthly'], 2)) ?>/mo</strong>
           </li>
           <?php endforeach; ?>
@@ -60,6 +60,6 @@
     <h3 class="h6 fw-bold">Can I choose how many stamps a reward takes?</h3>
     <p class="text-muted">Yes — any count from 2 to 50, or points per dollar, or visit tiers. Most shops land between 8 and 12.</p>
     <h3 class="h6 fw-bold">What does it cost after the trial?</h3>
-    <p class="text-muted">Plans start at $9.99 a month. The 14-day trial is $0 today; your card is charged only if you stay past it, and we email you first. See <a href="/pricing">pricing</a>, browse <a href="/features">all 94 features</a>, or read how we <a href="/compare">compare with Loopy, Stamp Me and Square</a>.</p>
+    <p class="text-muted">Plans start at $9.99 a month. The 14-day trial is $0 today; your card is charged only if you stay past it, and we email you first. See <a href="/pricing">pricing</a>, browse <a href="/features">all the merchant features</a>, or read how we <a href="/compare">compare with Loopy, Stamp Me, Square and TapFive</a>. If you only want Google reviews and not a card, <a href="/google-reviews">REVIEWS is $24.99 a month</a> for one location.</p>
   </div></div>
 </section>

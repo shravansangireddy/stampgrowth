@@ -9,6 +9,7 @@ use App\Core\View;
 use App\Middleware\Middleware;
 use App\Services\AuditService;
 use App\Services\PayPalService;
+use App\Services\PlanChangeService;
 use App\Services\PdfService;
 use App\Services\PlanService;
 use App\Services\ReferralService;
@@ -74,6 +75,30 @@ class BillingController
         $plan = DB::one('SELECT * FROM plans WHERE id=? AND is_active=1', [int_input('plan_id')]);
         if (!$plan) { flash('danger', 'Plan not found.'); redirect('/dashboard/billing'); }
         $interval = \App\Services\CardDesignService::normalizeInterval((string)input('interval'));
+        // Plan change on a live Stripe subscription (20261220j): update in
+        // place, never a second Checkout (Stripe or PayPal) — that was the
+        // double-billing hole the 20261220i safeguard blocked. Upgrades
+        // apply immediately with proration invoiced now; downgrades are
+        // scheduled for period end. First signups fall through to Checkout.
+        $existingSub = PlanService::subscription((int)$biz['id']);
+        if (PlanChangeService::hasLiveStripeSubscription($existingSub)) {
+            if (!StripeService::isConfigured()) {
+                flash('warning', PlanChangeService::SAFEGUARD_MESSAGE);
+                redirect('/dashboard/billing');
+            }
+            try {
+                $result = PlanChangeService::changePlan($biz, $existingSub, $plan, $interval);
+            } catch (\Throwable $e) {
+                flash('danger', $e->getMessage());
+                redirect('/dashboard/billing');
+            }
+            $msg = $result['message'];
+            if (trim((string)input('coupon')) !== '') {
+                $msg .= ' Coupons only apply at signup, so that code was not used; any discount already on your subscription stays.';
+            }
+            flash($result['type'] === 'same' ? 'info' : 'success', $msg);
+            redirect('/dashboard/billing');
+        }
         $coupon = trim((string)input('coupon')) ?: null;
         $couponRow = null;
         if ($coupon) {
@@ -169,7 +194,7 @@ class BillingController
             && $existing['paypal_subscription_id'] !== $paypalId
             && in_array($existing['status'], ['trialing', 'active', 'past_due'], true)) {
             try {
-                PayPalService::cancelSubscription($existing['paypal_subscription_id'], 'Replaced by a new LoyaltyStamp plan');
+                PayPalService::cancelSubscription($existing['paypal_subscription_id'], 'Replaced by a new StampGrowth plan');
             } catch (\Throwable $e) {
                 error_log('PayPal old subscription cancel failed: ' . $e->getMessage());
             }
@@ -375,8 +400,8 @@ class BillingController
     {
         $biz = Middleware::requireOwner();
         $invoice = DB::one('SELECT * FROM invoices WHERE id=? AND business_id=?', [(int)$params['id'], (int)$biz['id']]);
-        if (!$invoice) { http_response_code(404); echo 'Invoice not found.'; return; }
-        PdfService::download('invoice-' . $invoice['id'] . '.pdf', 'LoyaltyStamp Invoice #' . $invoice['id'], [
+        if (!$invoice) { Middleware::notFound('Invoice not found.'); return; }
+        PdfService::download('invoice-' . $invoice['id'] . '.pdf', 'StampGrowth Invoice #' . $invoice['id'], [
             '## ' . $biz['name'],
             'Invoice: ' . ($invoice['paypal_sale_id'] ?? $invoice['stripe_invoice_id'] ?? ('#' . $invoice['id'])),
             'Description: ' . ($invoice['description'] ?? 'Subscription'),
@@ -385,7 +410,7 @@ class BillingController
             'Period: ' . ($invoice['period_start'] ?? '-') . ' to ' . ($invoice['period_end'] ?? '-'),
             'Paid at: ' . ($invoice['paid_at'] ?? '-'),
             '',
-            'Thank you for using LoyaltyStamp.',
+            'Thank you for using StampGrowth.',
         ]);
     }
 

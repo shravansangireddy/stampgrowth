@@ -20,6 +20,22 @@ foreach ($cards as [$label, $value, $icon]): ?>
 </div></div></div>
 <?php endforeach; ?>
 </div>
+<?php if (!empty($planBreakdown)): ?>
+<div class="card border-0 shadow-sm mt-3"><div class="card-body">
+  <div class="d-flex justify-content-between flex-wrap gap-2">
+    <h2 class="h5 fw-bold">Plans, REVIEWS included</h2>
+    <a href="/admin/reviews">⭐ Reviews plans &amp; usage →</a>
+  </div>
+  <?php \App\Core\View::partial('partials/admin_plan_breakdown', ['breakdown' => $planBreakdown]); ?>
+  <p class="small mt-2 mb-0">Plan moves recorded: <strong><?= (int)($transitions['reviews_upgrades']['total'] ?? 0) ?></strong>
+  REVIEWS → stamp card, <strong><?= (int)($transitions['into_reviews']['total'] ?? 0) ?></strong> stamp card → REVIEWS
+  <span class="text-muted">(tracking started with build 20261220e, so earlier moves aren't in here)</span>.
+  Reviews in 30 days: <?= (int)($reviewTotals['asks_30'] ?? 0) ?> asks,
+  <?= (int)($reviewTotals['clicks_30'] ?? 0) ?> Google-link clicks,
+  <?= (int)($reviewTotals['places']['calls_30'] ?? 0) ?> Places calls,
+  <?= (int)($reviewTotals['ai']['drafts_month'] ?? 0) ?> AI drafts this month.</p>
+</div></div>
+<?php endif; ?>
 <div class="row g-3 mt-1">
   <div class="col-lg-8"><div class="card border-0 shadow-sm"><div class="card-body">
     <h2 class="h5">New business sign-ups (30 days)</h2>
@@ -57,7 +73,7 @@ foreach ($cards as [$label, $value, $icon]): ?>
 </div>
 <div class="row g-3 mt-1">
   <div class="col-lg-6"><div class="card border-0 shadow-sm"><div class="card-body">
-    <h2 class="h5">🧲 CRM follow-ups due</h2>
+    <h2 class="h5"><span aria-hidden="true">🧲</span> CRM follow-ups due</h2>
     <?php if (!empty($dueFollowUps)): ?><ul class="list-group list-group-flush">
       <?php foreach ($dueFollowUps as $lead): ?>
       <li class="list-group-item d-flex justify-content-between px-0">
@@ -67,7 +83,7 @@ foreach ($cards as [$label, $value, $icon]): ?>
     </ul><?php else: ?><p class="text-muted mb-0">No follow-ups due. <a href="/admin/crm">Open sales CRM</a></p><?php endif; ?>
   </div></div></div>
   <div class="col-lg-6"><div class="card border-0 shadow-sm"><div class="card-body">
-    <h2 class="h5">🔒 Upgrade prompts</h2>
+    <h2 class="h5"><span aria-hidden="true">🔒</span> Upgrade prompts</h2>
     <p class="mb-1">Shown <strong><?= (int)($promptSummary['shown'] ?? 0) ?></strong> ·
     Clicked <strong><?= (int)($promptSummary['clicked'] ?? 0) ?></strong> ·
     Converted <strong><?= (int)($promptSummary['converted'] ?? 0) ?></strong></p>
@@ -81,5 +97,5 @@ new Chart(document.getElementById('signupsChart'), { type: 'line',
   options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } });
 new Chart(document.getElementById('planChart'), { type: 'doughnut',
   data: { labels: <?= json_encode(array_column($planMix, 'name')) ?>,
-    datasets: [{ data: <?= json_encode(array_map(fn($p)=>(int)$p['subs'], $planMix)) ?>, backgroundColor: ['#a78bfa','#6d28d9','#f59e0b'] }] } });
+    datasets: [{ data: <?= json_encode(array_map(fn($p)=>(int)$p['subs'], $planMix)) ?>, backgroundColor: ['#a78bfa','#6d28d9','#f59e0b','#0ea5e9','#22c55e'] }] } });
 </script>

@@ -15,6 +15,14 @@ use App\Controllers\DesignerController;
 use App\Controllers\MyStoresController;
 use App\Controllers\McpController;
 use App\Controllers\WinbackController;
+use App\Controllers\ReviewController;
+use App\Controllers\ReviewAdminController;
+use App\Controllers\ReviewAlertsController;
+use App\Controllers\ReviewMonitoringController;
+use App\Controllers\ReviewStarterKitController;
+use App\Controllers\ReviewKitController;
+use App\Controllers\ReviewKitAdminController;
+use App\Controllers\SiteAuditController;
 
 $router = new Router();
 
@@ -24,7 +32,13 @@ $router->get('/features', [HomeController::class, 'features']);
 $router->get('/pricing', [HomeController::class, 'pricing']);
 $router->get('/referral-program', [HomeController::class, 'referralProgram']);
 $router->get('/google-maps', [HomeController::class, 'googleMaps']);
+$router->get('/google-reviews', [HomeController::class, 'googleReviews']); // REVIEWS plan (20261220e)
+$router->get('/review-kits', [ReviewKitController::class, 'index']); // physical NFC/QR kits (20261220g)
+$router->get('/site-audit', [HomeController::class, 'siteAudit']); // member Site Audit landing (20261227a)
 $router->get('/faq', [HomeController::class, 'faq']);
+$router->get('/about', [HomeController::class, 'about']); // agent-ready audit (20261228a)
+$router->get('/llms.txt', [HomeController::class, 'llmsTxt']);
+$router->get('/.well-known/mcp/server-card.json', [HomeController::class, 'mcpServerCard']);
 $router->get('/contact', [HomeController::class, 'contact']);
 $router->post('/contact', [HomeController::class, 'contactSubmit']);
 $router->get('/terms', [HomeController::class, 'terms']);
@@ -60,6 +74,7 @@ $router->get('/onboarding', [OnboardingController::class, 'index']);
 $router->post('/onboarding/business', [OnboardingController::class, 'business']);
 $router->post('/onboarding/location', [OnboardingController::class, 'location']);
 $router->post('/onboarding/program', [OnboardingController::class, 'program']);
+$router->post('/onboarding/review', [OnboardingController::class, 'review']); // REVIEWS setup (20261220e)
 $router->post('/onboarding/plan', [OnboardingController::class, 'plan']);
 $router->post('/onboarding/payment', [OnboardingController::class, 'payment']);
 
@@ -71,12 +86,18 @@ $router->post('/my-stores/{id}/open', [MyStoresController::class, 'open']);
 // Owner dashboard
 $router->get('/dashboard', [DashboardController::class, 'index']);
 $router->get('/dashboard/stats', [DashboardController::class, 'stats']);
+$router->get('/dashboard/stats/export.csv', [DashboardController::class, 'exportStatsCsv']);
 $router->get('/dashboard/customers/export.csv', [DashboardController::class, 'exportCustomersCsv']);
 $router->get('/dashboard/locations', [DashboardController::class, 'locations']);
 $router->post('/dashboard/locations', [DashboardController::class, 'locationSave']);
 $router->post('/dashboard/locations/{id}/delete', [DashboardController::class, 'locationDelete']);
 $router->get('/dashboard/staff', [DashboardController::class, 'staff']);
 $router->post('/dashboard/staff', [DashboardController::class, 'staffSave']);
+$router->post('/dashboard/staff/invite', [DashboardController::class, 'staffInvite']);
+$router->post('/dashboard/staff/invite/{id}/resend', [DashboardController::class, 'staffInviteResend']);
+$router->post('/dashboard/staff/invite/{id}/cancel', [DashboardController::class, 'staffInviteCancel']);
+$router->get('/staff/invite/{token}', [AuthController::class, 'staffInviteForm']);
+$router->post('/staff/invite/{token}', [AuthController::class, 'staffInviteAccept']);
 $router->post('/dashboard/staff/{id}/delete', [DashboardController::class, 'staffDelete']);
 $router->get('/dashboard/programs', [DashboardController::class, 'programs']);
 $router->post('/dashboard/programs', [DashboardController::class, 'programSave']);
@@ -102,6 +123,7 @@ $router->post('/dashboard/designer/reset', [DesignerController::class, 'designer
 $router->get('/dashboard/qr', [DesignerController::class, 'qr']);
 $router->post('/dashboard/qr', [DesignerController::class, 'qrSave']);
 $router->get('/dashboard/qr/download.png', [DesignerController::class, 'qrDownload']);
+$router->get('/dashboard/qr/download.pdf', [DesignerController::class, 'qrPdf']);
 $router->get('/dashboard/qr/stand', [DesignerController::class, 'stand']);
 $router->get('/dashboard/qr/stand.pdf', [DesignerController::class, 'standPdf']);
 $router->get('/dashboard/api-keys', [DashboardController::class, 'apiKeys']);
@@ -136,6 +158,7 @@ $router->post('/webhooks/paypal', [BillingController::class, 'paypalWebhook']);
 $router->get('/staff', [StaffController::class, 'index']);
 $router->get('/staff/location-qr', [StaffController::class, 'locationQr']);
 $router->get('/staff/search', [StaffController::class, 'search']);
+$router->get('/staff/cards', [StaffController::class, 'scanCards']);
 $router->post('/staff/stamp', [StaffController::class, 'addStamp']);
 $router->post('/staff/redeem', [StaffController::class, 'redeem']);
 $router->post('/collect/confirm', [StaffController::class, 'confirmCollect']);
@@ -162,8 +185,11 @@ $router->get('/campaign/click/{token}', [CustomerController::class, 'campaignCli
 // Super admin
 $router->get('/admin', [AdminController::class, 'index']);
 $router->get('/admin/businesses', [AdminController::class, 'businesses']);
+$router->get('/admin/reviews', [AdminController::class, 'reviews']); // REVIEWS tracking (20261220e)
+$router->get('/admin/reviews.csv', [AdminController::class, 'reviewsCsv']);
 $router->get('/admin/businesses/{id}', [AdminController::class, 'businessView']);
 $router->post('/admin/businesses/{id}/suspend', [AdminController::class, 'businessSuspend']);
+$router->post('/admin/businesses/{id}/site-audit-toggle', [AdminController::class, 'businessSiteAuditToggle']); // Super Admin Site Audit switch (20261227b)
 $router->post('/admin/businesses/{id}/program', [AdminController::class, 'businessProgramSave']);
 $router->post('/admin/businesses/{id}/extend-trial', [AdminController::class, 'extendTrial']);
 $router->post('/admin/businesses/{id}/impersonate', [AdminController::class, 'impersonate']);
@@ -209,7 +235,8 @@ $router->post('/api/v1/webhooks/{id}/delete', [ApiController::class, 'deleteWebh
 // Sales: ROI, niche pages, business referrals
 $router->get('/pricing/roi.json', [HomeController::class, 'roi']);
 $router->get('/for/{slug}', [HomeController::class, 'niche']);
-$router->get('/r/{code}', [GrowthController::class, 'referralLanding']);
+// /r/{...} serves review-request tokens AND business referral codes (see GrowthController::shortLink)
+$router->get('/r/{code}', [GrowthController::class, 'shortLink']);
 // Owner growth pages
 $router->get('/dashboard/upgrade', [GrowthController::class, 'upgrade']);
 $router->post('/dashboard/upgrade/click', [GrowthController::class, 'upgradeClick']);
@@ -223,6 +250,7 @@ $router->post('/dashboard/automations/{id}', [GrowthController::class, 'automati
 $router->get('/dashboard/tiers', [GrowthController::class, 'tiers']);
 $router->post('/dashboard/tiers', [GrowthController::class, 'tiersSave']);
 $router->get('/dashboard/feedback', [GrowthController::class, 'feedback']);
+$router->post('/dashboard/feedback/settings', [GrowthController::class, 'reviewSettingsSave']);
 $router->get('/dashboard/geofence', [GrowthController::class, 'geofence']);
 $router->post('/dashboard/geofence', [GrowthController::class, 'geofenceSave']);
 $router->get('/dashboard/retention', [GrowthController::class, 'retention']);
@@ -235,6 +263,7 @@ $router->get('/join/{slug}/done', [GrowthController::class, 'joinDone']);
 $router->get('/j/{slug}', [DesignerController::class, 'shortJoin']);
 $router->get('/feedback/{token}', [GrowthController::class, 'feedbackForm']);
 $router->post('/feedback/{token}', [GrowthController::class, 'feedbackSubmit']);
+$router->post('/wallet/review-dismiss', [CustomerController::class, 'reviewDismiss']);
 $router->post('/wallet/geofence-consent', [CustomerController::class, 'geofenceConsent']);
 // Super admin growth tools
 $router->get('/admin/niche-pages', [AdminGrowthController::class, 'nichePages']);
@@ -262,5 +291,84 @@ $router->post('/dashboard/automations/winback/promo/redeem', [WinbackController:
 $router->get('/staff/promo', [WinbackController::class, 'staffPromo']);
 $router->post('/staff/promo/redeem', [WinbackController::class, 'staffPromoRedeem']);
 $router->post('/webhooks/sms/inbound', [WinbackController::class, 'smsInbound']);
+
+// Google review Phases 2-4 (build 20261220b, migration 012): public review
+// page behind counter QR/NFC/receipt links, owner materials + NFC/snapshots,
+// feedback handling/export, and the review REST API. Public page takes an
+// optional location id so per-location posters point at the right listing.
+$router->get('/review/{slug}', [ReviewController::class, 'publicPage']);
+$router->get('/review/{slug}/{location_id}', [ReviewController::class, 'publicPage']);
+$router->post('/review/{slug}/feedback', [ReviewController::class, 'feedback']);
+$router->get('/dashboard/review-materials', [ReviewController::class, 'materials']);
+$router->get('/dashboard/review-poster', [ReviewController::class, 'poster']);
+$router->get('/dashboard/review-poster.pdf', [ReviewController::class, 'posterPdf']);
+// Digital starter kit (build 20261220f, migration 016): the 15-minute setup
+// a REVIEWS shop lands on, plus the one-click PDF. Gated in the controller on
+// review_alerts (REVIEWS/GROWTH/PREMIUM), so these aren't in PlanAccessService.
+$router->get('/dashboard/starter-kit', [ReviewStarterKitController::class, 'index']);
+$router->post('/dashboard/starter-kit/google-link', [ReviewStarterKitController::class, 'googleLink']);
+$router->post('/dashboard/starter-kit/alerts', [ReviewStarterKitController::class, 'alerts']);
+$router->post('/dashboard/starter-kit/step', [ReviewStarterKitController::class, 'step']);
+$router->get('/dashboard/starter-kit.pdf', [ReviewStarterKitController::class, 'kitPdf']);
+$router->get('/dashboard/review-counter-card.pdf', [ReviewStarterKitController::class, 'counterCardPdf']);
+$router->get('/dashboard/feedback/export.csv', [GrowthController::class, 'feedbackExportCsv']);
+$router->post('/dashboard/feedback/{id}/handled', [GrowthController::class, 'feedbackHandled']);
+$router->get('/dashboard/review-nfc', [ReviewAdminController::class, 'reviewNfc']);
+$router->post('/dashboard/review-nfc/snapshots', [ReviewAdminController::class, 'snapshotCreate']);
+$router->post('/dashboard/review-nfc/snapshots/fetch', [ReviewAdminController::class, 'snapshotFetch']);
+$router->post('/dashboard/review-nfc/snapshots/{id}/delete', [ReviewAdminController::class, 'snapshotDelete']);
+// Interim review alerts (build 20261220c, GROWTH+): listing totals checked
+// every few hours plus private feedback, in one inbox. Counts and average
+// rating only until Google approves real Business Profile access.
+$router->get('/dashboard/review-alerts', [ReviewAlertsController::class, 'index']);
+$router->post('/dashboard/review-alerts/preferences', [ReviewAlertsController::class, 'preferencesSave']);
+$router->post('/dashboard/review-alerts/{id}/snooze', [ReviewAlertsController::class, 'snooze']);
+$router->post('/dashboard/review-alerts/{id}/handled', [ReviewAlertsController::class, 'handled']);
+// Google review monitoring + AI drafts (build 20261220d, migration 014,
+// GROWTH+): OAuth connect/callback, listing mapping and sync, the reviews
+// inbox with owner-approved replies, and the Pub/Sub push endpoint. Until
+// Google approves Business Profile access the pages say so and the interim
+// alerts above stay the working version; the webhook fails closed.
+$router->get('/dashboard/review-monitoring', [ReviewMonitoringController::class, 'index']);
+$router->get('/dashboard/review-monitoring/connect', [ReviewMonitoringController::class, 'connect']);
+$router->get('/oauth/google/callback', [ReviewMonitoringController::class, 'callback']);
+$router->post('/dashboard/review-monitoring/discover', [ReviewMonitoringController::class, 'discover']);
+$router->post('/dashboard/review-monitoring/map', [ReviewMonitoringController::class, 'mapLocation']);
+$router->post('/dashboard/review-monitoring/sync', [ReviewMonitoringController::class, 'sync']);
+$router->post('/dashboard/review-monitoring/disconnect', [ReviewMonitoringController::class, 'disconnect']);
+$router->get('/dashboard/google-reviews', [ReviewMonitoringController::class, 'inbox']);
+$router->post('/dashboard/google-reviews/ai-settings', [ReviewMonitoringController::class, 'aiSettingsSave']);
+$router->post('/dashboard/google-reviews/{id}/draft', [ReviewMonitoringController::class, 'draft']);
+$router->post('/dashboard/google-reviews/{id}/reply', [ReviewMonitoringController::class, 'reply']);
+$router->post('/webhooks/google/pubsub', [ReviewMonitoringController::class, 'pubsub']);
+$router->post('/api/v1/review-requests', [ApiController::class, 'createReviewRequest']);
+$router->get('/api/v1/review-stats', [ApiController::class, 'reviewStats']);
+
+// Physical review kits (build 20261220g, migration 017): order requests by
+// default, because there's no supplier or stock yet. Card payment exists
+// behind REVIEW_KITS_STRIPE_ENABLED (off) and the controller refuses before
+// any Stripe call while it's off. Not in PlanAccessService: every plan has
+// review_collection, and the controller checks owner + a real subscription.
+$router->get('/dashboard/review-kits', [ReviewKitController::class, 'orderForm']);
+$router->post('/dashboard/review-kits/order', [ReviewKitController::class, 'placeOrder']);
+$router->get('/dashboard/review-kits/orders', [ReviewKitController::class, 'orders']);
+$router->get('/dashboard/review-kits/orders/{id}', [ReviewKitController::class, 'orderDetail']);
+$router->post('/dashboard/review-kits/orders/{id}/cancel', [ReviewKitController::class, 'cancel']);
+$router->post('/dashboard/review-kits/orders/{id}/pay', [ReviewKitController::class, 'pay']);
+$router->get('/admin/review-kits', [ReviewKitAdminController::class, 'index']);
+$router->get('/admin/review-kits/{id}', [ReviewKitAdminController::class, 'detail']);
+$router->get('/admin/review-kits/{id}/programming-sheet', [ReviewKitAdminController::class, 'programmingSheet']);
+$router->post('/admin/review-kits/{id}/status', [ReviewKitAdminController::class, 'status']);
+$router->post('/admin/review-kits/{id}/notes', [ReviewKitAdminController::class, 'notes']);
+$router->get('/admin/review-kit-products', [ReviewKitAdminController::class, 'products']);
+$router->post('/admin/review-kit-products/{id}', [ReviewKitAdminController::class, 'productSave']);
+
+// Website Site Audit (build 20261227a, migration 021): subscribed
+// members only (trialing/active, any plan). PlanAccessService carries
+// the feature; the controller/service enforce subscription status.
+$router->get('/dashboard/site-audit', [SiteAuditController::class, 'index']);
+$router->post('/dashboard/site-audit/sites', [SiteAuditController::class, 'addSite']);
+$router->post('/dashboard/site-audit/sites/{id}/run', [SiteAuditController::class, 'run']);
+$router->post('/dashboard/site-audit/sites/{id}/delete', [SiteAuditController::class, 'deleteSite']);
 
 return $router;

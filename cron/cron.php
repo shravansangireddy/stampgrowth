@@ -39,6 +39,11 @@ use App\Services\TrialBillingService;
 use App\Services\WebhookService;
 use App\Services\ReferralService;
 use App\Services\WinbackService;
+use App\Services\ReviewSnapshotService;
+use App\Services\ReviewAlertService;
+use App\Services\GoogleBusinessService;
+use App\Services\PlanService;
+use App\Services\PlanChangeService;
 
 Env::load($root . '/.env');
 require $root . '/app/Core/helpers.php';
@@ -96,7 +101,14 @@ run('expiry_reminders', $only, function () {
            AND (ca.stamps_count > 0 OR ca.points_balance > 0)"
     );
     $sent = 0;
+    $loyalty = [];
     foreach ($cards as $card) {
+        // REVIEWS shops (20261220e): cards are paused, so no reminders go
+        // out and nothing expires underneath the owner while the card is
+        // locked. An upgrade resumes from exactly this state.
+        $bid = (int)$card['business_id'];
+        $loyalty[$bid] ??= PlanService::hasLoyalty($bid);
+        if (!$loyalty[$bid]) continue;
         $already = DB::scalar(
             "SELECT COUNT(*) FROM notifications WHERE customer_id=? AND type='card_expiring' AND DATE(created_at)=CURDATE() AND body LIKE ?",
             [(int)$card['customer_id'], '%' . $card['business_name'] . '%']
@@ -117,9 +129,18 @@ run('expiry_reminders', $only, function () {
         }
         $sent++;
     }
-    // Expire overdue cards.
-    $expired = DB::query("UPDATE cards SET status='expired' WHERE status='active' AND expires_at IS NOT NULL AND expires_at < NOW()")->rowCount();
-    $expiredRewards = DB::query("UPDATE rewards SET status='expired' WHERE status='available' AND expires_at IS NOT NULL AND expires_at < NOW()")->rowCount();
+    // Expire overdue cards, loyalty plans only (see above).
+    $expired = $expiredRewards = 0;
+    $dueBusinesses = DB::all(
+        "SELECT DISTINCT business_id FROM cards WHERE status='active' AND expires_at IS NOT NULL AND expires_at < NOW()
+         UNION SELECT DISTINCT business_id FROM rewards WHERE status='available' AND expires_at IS NOT NULL AND expires_at < NOW()");
+    foreach ($dueBusinesses as $due) {
+        $bid = (int)$due['business_id'];
+        $loyalty[$bid] ??= PlanService::hasLoyalty($bid);
+        if (!$loyalty[$bid]) continue;
+        $expired += DB::query("UPDATE cards SET status='expired' WHERE business_id=? AND status='active' AND expires_at IS NOT NULL AND expires_at < NOW()", [$bid])->rowCount();
+        $expiredRewards += DB::query("UPDATE rewards SET status='expired' WHERE business_id=? AND status='available' AND expires_at IS NOT NULL AND expires_at < NOW()", [$bid])->rowCount();
+    }
     return ['reminders' => $sent, 'cards_expired' => $expired, 'rewards_expired' => $expiredRewards];
 }, $results);
 
@@ -134,8 +155,12 @@ run('birthday_rewards', $only, function () {
            AND MONTH(c.birthday)=MONTH(CURDATE()) AND DAY(c.birthday)=DAY(CURDATE())"
     );
     $issued = 0;
+    $loyalty = [];
     foreach ($rows as $row) {
-        $program = LoyaltyService::program((int)$row['business_id']);
+        $bid = (int)$row['business_id'];
+        $loyalty[$bid] ??= PlanService::hasLoyalty($bid);
+        if (!$loyalty[$bid]) continue; // no card, no birthday reward
+        $program = LoyaltyService::program($bid);
         if (!$program || empty($program['birthday_reward'])) continue;
         $already = DB::scalar(
             "SELECT COUNT(*) FROM stamps WHERE business_id=? AND customer_id=? AND source='birthday' AND YEAR(created_at)=YEAR(CURDATE())",
@@ -232,6 +257,9 @@ run('trial_ending', $only, function () {
 //    expiry -> read-only; trial expiry with no payment method -> read-only;
 //    canceled period end -> read-only.
 run('subscription_sync', $only, function () {
+    // Scheduled downgrades flip at period end (20261220j); Stripe already
+    // invoices the new price, this moves local features to match.
+    $downgrades = PlanChangeService::applyDuePending();
     $trialCharges = TrialBillingService::processTrialEnds();
     $readOnly = 0;
     $pastDue = DB::all("SELECT * FROM subscriptions WHERE status='past_due' AND grace_ends_at IS NOT NULL AND grace_ends_at < NOW()");
@@ -269,7 +297,7 @@ run('subscription_sync', $only, function () {
         DB::update('subscriptions', ['status' => 'read_only'], 'id=?', [(int)$sub['id']]);
         $readOnly++;
     }
-    return ['trial_charges' => $trialCharges, 'moved_to_read_only' => $readOnly];
+    return ['downgrades_applied' => $downgrades, 'trial_charges' => $trialCharges, 'moved_to_read_only' => $readOnly];
 }, $results);
 
 // 6b. Referral bonuses: expire credits >24 months old; apply 1 free
@@ -285,6 +313,53 @@ run('tiers', $only, fn() => TierService::refreshAll(), $results);
 
 // 10. Wallet pass live updates (Google PATCH / Apple APNs when configured).
 run('pass_updates', $only, fn() => WalletPassService::processUpdates(), $results);
+
+// 10b. Google listing snapshots (20261220b). The service holds the weekly
+//      guard, the failure backoff and the per-run cap, so running this every
+//      five minutes costs at most one Places API (New) call per listing per week.
+//      Without GOOGLE_PLACES_API_KEY it returns straight away and snapshots
+//      stay manual-only; nothing is ever scraped.
+run('review_snapshots', $only, fn() => ReviewSnapshotService::refreshDue(), $results);
+
+// 10c. Review alerts (20261220c). The service owns the six-hour polling
+//      interval, the jitter, the failure backoff and the per-run cap, so a
+//      five-minute cron still costs at most four Places calls a day per
+//      GROWTH+ listing. Polling runs before delivery, the daily digest and
+//      the Monday report, which means a change Google shows just before 8am
+//      makes that morning's summary. Alert emails join the queue here and
+//      leave on the next run, since email_queue drained earlier; five minutes
+//      against a six-hour interval isn't worth reordering the cron for.
+//      Without GOOGLE_PLACES_API_KEY nothing polls, and private feedback
+//      still reaches the inbox through FeedbackService.
+run('review_alerts', $only, fn() => ReviewAlertService::runCron(), $results);
+
+// 10d. Google Business Profile review monitoring (20261220d). Sync only
+//      runs when the platform credentials exist, which means Google has
+//      approved access; until then this costs nothing and the interim
+//      alerts above stay the watcher. The service owns which listings are
+//      due, the per-run cap and the failure backoff, so a five-minute cron
+//      doesn't turn into a five-minute poll of every listing. New reviews
+//      found here join the alerts inbox, and their emails leave on the next
+//      run for the same reason 10c gives.
+run('google_review_sync', $only, function () {
+    if (!class_exists(GoogleBusinessService::class) || !GoogleBusinessService::isConfigured()) {
+        return ['skipped' => 'google business profile not configured'];
+    }
+    return GoogleBusinessService::syncDue(10);
+}, $results);
+
+// 10e. The 30-day review-content purge runs whenever the service exists,
+//      configured or not. Google's terms cap how long review text may be
+//      cached, and removing the platform credentials must not also remove
+//      the deletion — that would leave the oldest content sitting here
+//      precisely when nobody is syncing to refresh it. run() catches a
+//      missing migration, so a server without 014 logs the job and moves on.
+run('google_review_purge', $only, function () {
+    if (!class_exists(GoogleBusinessService::class)) {
+        return ['skipped' => 'google business profile service not present'];
+    }
+    return ['purged' => GoogleBusinessService::purgeExpiredContent()];
+}, $results);
 
 // 11. Housekeeping: prune old login attempts + API request logs.
 run('housekeeping', $only, function () {

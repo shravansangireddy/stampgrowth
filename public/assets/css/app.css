@@ -17,7 +17,7 @@ a { color: var(--ls-purple); }
   font-size: 20px; color: #fff; background: rgba(255,255,255,.08);
 }
 .stamp-dot.small { width: 26px; height: 26px; font-size: 13px; border-color: #c4b5fd; color: var(--ls-purple); background: #f5f0ff; }
-.stamp-dot.filled { background: #f59e0b; border: 2px solid #fbbf24; color: #fff; }
+.stamp-dot.filled { background: #b45309; border: 2px solid #92400e; color: #fff; }
 .stamp-dot.small.filled { background: var(--ls-purple); border-color: var(--ls-purple); color: #fff; }
 .cta-band { background: linear-gradient(135deg, #6d28d9, #db2777); }
 .btn-xl { padding: 1.1rem 1rem; font-size: 1.35rem; font-weight: 700; border-radius: 16px; }
@@ -57,6 +57,16 @@ a { color: var(--ls-purple); }
 .ls-footer-bottom { border-top: 1px solid rgba(255,255,255,.1); font-size: .86rem; color: #b8b1d6; }
 .ls-footer-bottom a { color: #c9c3e4; text-decoration: none; }
 .ls-footer-bottom a:hover { color: #fff; }
+
+/* Social profile links (build 20261224a) — inline SVG, no icon CDN */
+.ls-social { list-style: none; margin: 18px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; }
+.ls-social a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border-radius: 999px; text-decoration: none; font-size: .9rem; font-weight: 600; transition: color .15s ease, border-color .15s ease, background .15s ease; }
+.ls-social a svg { flex: none; }
+.ls-social-footer a { color: #cfc9e6; border: 1px solid rgba(255,255,255,.22); }
+.ls-social-footer a:hover, .ls-social-footer a:focus-visible { color: #fff; border-color: rgba(255,255,255,.55); background: rgba(255,255,255,.06); }
+.ls-social-contact { justify-content: center; margin-top: 0; }
+.ls-social-contact a { color: #4c1d95; border: 1px solid #ddd6fe; background: #fff; }
+.ls-social-contact a:hover, .ls-social-contact a:focus-visible { color: #6d28d9; border-color: #c4b5fd; background: #f5f3ff; }
 
 /* StampGrowth brand logo (build 20261214a) */
 .brand-logo { height: 42px; width: auto; max-width: 170px; object-fit: contain; display: block; }
@@ -130,7 +140,7 @@ a { color: var(--ls-purple); }
 .ux-compare-handle::after { content: "⇆"; position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); background: #f59e0b; color: #17112b; font-weight: 800; border-radius: 999px; padding: .35rem .6rem; }
 .ux-journey { display: grid; gap: .6rem; }
 .ux-step { width: 100%; display: flex; justify-content: space-between; gap: 1rem; text-align: left; background: #fff; border: 1.5px solid #e5e0f5; border-radius: 16px; padding: .9rem 1.1rem; transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease; }
-.ux-step span { color: #6b7280; }
+.ux-step span { color: #4b5563; }
 .ux-step:hover { border-color: var(--ls-purple); transform: translateX(4px); }
 .ux-step.is-active { border-color: var(--ls-purple); box-shadow: 0 0 0 2px rgba(109,40,217,.22); background: #f5f0ff; }
 .ux-step:focus-visible, .ux-compare-btn:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
@@ -161,3 +171,65 @@ video{aspect-ratio:16/9;background:#17112b}
 main .table{margin-bottom:1rem}
 @media(max-width:767px){main{overflow-x:auto}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* Login accessibility (build 20261224b, WCAG 2.2 AA) */
+/* Field boundaries >= 3:1 against white (1.4.11); #6b7280 is ~4.8:1.
+   Bootstrap's default #dee2e6 border was ~1.3:1. */
+.form-control,.form-select{border-color:#6b7280}
+.form-control:focus,.form-select:focus{border-color:var(--ls-purple)}
+.form-control[aria-invalid="true"]{border-color:#b91c1c}
+/* Placeholders are text: #4b5563 on white is ~7.5:1 (1.4.3). */
+.form-control::placeholder{color:#4b5563;opacity:1}
+/* Inline links on the login screens get a 44px tap height (2.5.8). */
+.ls-tap-link{display:inline-flex;align-items:center;min-height:44px;padding:.5rem .35rem}
+
+/* UX/WCAG audit (build 20261224c) */
+/* Rating stars: #b45309 on white is ~5.0:1 (1.4.11 needs 3:1; the old
+   Bootstrap text-warning #ffc107 was ~1.6:1). */
+.ls-stars{color:#b45309}
+/* Muted text on the lavender active-step/hero tint stays >= 4.5:1:
+   --ls-muted #4b5563 on #f5f0ff is ~6.6:1 (old #6b7280 was 4.33:1). */
+.ux-step.is-active span{color:#4b5563}
+/* Transcript disclosure under the how-it-works video. */
+details summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+
+/* Minor audit items (build 20261224d): brand links get a 44px tap height
+   (2.5.8 needs 24px; footer brand measured 168x22). */
+.ls-footer-brand{display:inline-flex;align-items:center;min-height:44px}
+.navbar-brand{display:inline-flex;align-items:center;min-height:44px}
+
+/* Developer fix playbook (build 20261224h) */
+/* Honeypot: present for scripts, invisible and unreachable for people. */
+.hp-field{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* Review stars: empty #595c5f on white ~6.9:1, filled #b45309 ~5.0:1
+   (1.4.11 needs 3:1; old empty #9ca3af was ~2.5:1). 44px targets. */
+.review-star{color:#595c5f;min-width:44px;min-height:44px;padding:.25rem}
+.review-star:hover,.review-star:focus-visible{color:#b45309}
+/* Touch targets (2.5.8 AA needs 24px; site standard 44px where it fits):
+   footer links, small inline links in app/admin, checkbox rows. */
+.ls-footer a{min-height:44px}
+.ls-footer-links a,.ls-footer-bottom a{min-width:44px}
+main a:not(.btn):not(.list-group-item-action):not(.nav-link):not(.dropdown-item){
+  display:inline-flex;align-items:center;min-height:24px;padding-block:2px}
+.form-check{min-height:24px}
+.form-check-input{width:1.25rem;height:1.25rem;margin-top:.15rem}
+.form-check-label{display:inline-flex;align-items:center;min-height:24px;cursor:pointer}
+label.form-check{display:inline-flex;align-items:center;gap:.5rem;min-height:44px;cursor:pointer}
+/* Outline button text contrast (1.4.3): Bootstrap danger #dc3545 is
+   4.30:1 and secondary #6c757d is 4.45:1 on white; darken both. */
+.btn-outline-danger{--bs-btn-color:#b02a37;--bs-btn-border-color:#b02a37;--bs-btn-hover-bg:#b02a37;--bs-btn-hover-border-color:#b02a37;--bs-btn-active-bg:#b02a37;--bs-btn-active-border-color:#b02a37;color:#b02a37;border-color:#b02a37}
+.btn-outline-danger:hover,.btn-outline-danger:focus,.btn-outline-danger:active{background-color:#b02a37;border-color:#b02a37;color:#fff}
+.btn-outline-secondary{--bs-btn-color:#595c5f;--bs-btn-border-color:#595c5f;--bs-btn-hover-bg:#595c5f;--bs-btn-hover-border-color:#595c5f;--bs-btn-active-bg:#595c5f;--bs-btn-active-border-color:#595c5f;color:#595c5f;border-color:#595c5f}
+.btn-outline-secondary:hover,.btn-outline-secondary:focus,.btn-outline-secondary:active{background-color:#595c5f;border-color:#595c5f;color:#fff}
+.text-danger{color:#b02a37!important}
+/* Shop-coloured nav bars: text colour is set inline to a readable
+   black/white (CardDesignService::readableOn); inherit it everywhere. */
+.ls-nav-contrast .navbar-brand,.ls-nav-contrast .text-white{color:inherit!important}
+.ls-nav-contrast .btn-outline-light{color:inherit;border-color:currentColor}
+.ls-nav-contrast .btn-outline-light:hover,.ls-nav-contrast .btn-outline-light:focus{background:rgba(127,127,127,.25);color:inherit;border-color:currentColor}
+/* Login tabs: inactive tab text >= 4.5:1 on white; hidden panels are
+   display:none via Bootstrap so nothing inside stays focusable. */
+.nav-tabs .nav-link{color:#4c1d95;min-height:44px}
+.nav-tabs .nav-link:hover,.nav-tabs .nav-link:focus{color:#3b1478}
+.nav-tabs .nav-link.active{color:var(--ls-ink);font-weight:700}
+.tab-pane:not(.active){display:none}

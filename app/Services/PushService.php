@@ -75,6 +75,48 @@ class PushService
     }
 
     /**
+     * Push to a dashboard user's own subscribed devices, returning how many
+     * endpoints accepted it.
+     *
+     * Zero is an ordinary answer, not a failure to paper over: no VAPID keys,
+     * or — the common case today — this user has never subscribed a device,
+     * because the only subscribe route so far is the customer wallet PWA.
+     * Callers have to treat zero as "in-app and email only" and say so, rather
+     * than recording a push nobody received. There's no consent column to
+     * check here the way there is for customers; subscribing a device is the
+     * opt-in, and the feature's own setting (review alerts, say) is the gate
+     * the caller applies.
+     */
+    public static function sendToUser(int $userId, string $title, string $body, string $url = '/dashboard', ?string $tag = null): int
+    {
+        if (!$userId || !self::configured()) return 0;
+        try {
+            $subs = DB::all('SELECT * FROM push_subscriptions WHERE user_id=?', [$userId]);
+        } catch (\Throwable $e) {
+            return 0;
+        }
+        $payload = json_encode(self::payload($title, $body, $url, $tag));
+        $sent = 0;
+        foreach ($subs as $sub) {
+            if (self::sendPush($sub, $payload)) $sent++;
+        }
+        return $sent;
+    }
+
+    /**
+     * Devices this user has subscribed, so a settings page can say "no device
+     * yet" instead of offering a push toggle that quietly does nothing.
+     */
+    public static function userSubscriptionCount(int $userId): int
+    {
+        try {
+            return (int)DB::scalar('SELECT COUNT(*) FROM push_subscriptions WHERE user_id=?', [$userId]);
+        } catch (\Throwable $e) {
+            return 0;
+        }
+    }
+
+    /**
      * Validate a human-typed direct notification. Pure (no DB) so the test
      * suite can cover it. Over-long text is rejected rather than silently
      * truncated — the sender should know what the lock screen will show.

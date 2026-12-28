@@ -1,4 +1,4 @@
-<h1 class="h3 fw-bold">↩️ Win-back sequence <span class="badge text-bg-primary">GROWTH+</span></h1>
+<h1 class="h3 fw-bold"><span aria-hidden="true">↩️</span> Win-back sequence <span class="badge text-bg-primary">GROWTH+</span></h1>
 <p class="text-muted">A 30-day SMS + email sequence that starts when a customer hasn't visited for
 <?= (int)$settings['trigger_days'] ?> days and stops the moment they return — with a welcome-back
 double-stamp window. Day 5 and Day 21 run A/B tests; after Day 30 the customer is marked lapsed.
@@ -25,23 +25,23 @@ double-stamp window. Day 5 and Day 21 run A/B tests; after Day 30 the customer i
     </div>
     <div class="row g-2">
       <div class="col-6"><label class="form-label small">Start after no visit for</label>
-        <select name="trigger_days" class="form-select">
+        <select name="trigger_days" class="form-select" aria-label="Start after no visit for">
           <?php foreach ([21, 30, 45] as $days): ?>
           <option value="<?= $days ?>" <?= (int)$settings['trigger_days'] === $days ? 'selected' : '' ?>><?= $days ?> days</option>
           <?php endforeach; ?>
         </select></div>
       <div class="col-6"><label class="form-label small">Day 21/25 discount %</label>
-        <input name="discount_percent" type="number" min="1" max="90" class="form-control" value="<?= (int)$settings['discount_percent'] ?>"></div>
+        <input name="discount_percent" type="number" min="1" max="90" class="form-control" value="<?= (int)$settings['discount_percent'] ?>" aria-label="Day 21/25 discount %"></div>
       <div class="col-6"><label class="form-label small">New menu item 1 (Day 2)</label>
-        <input name="menu_item_1" class="form-control" value="<?= e($settings['menu_item_1']) ?>"></div>
+        <input name="menu_item_1" class="form-control" value="<?= e($settings['menu_item_1']) ?>" aria-label="New menu item 1 (Day 2)"></div>
       <div class="col-6"><label class="form-label small">New menu item 2 (Day 2)</label>
-        <input name="menu_item_2" class="form-control" value="<?= e($settings['menu_item_2']) ?>"></div>
+        <input name="menu_item_2" class="form-control" value="<?= e($settings['menu_item_2']) ?>" aria-label="New menu item 2 (Day 2)"></div>
       <div class="col-6"><label class="form-label small">Free add-on (Day 30)</label>
-        <input name="addon_text" class="form-control" value="<?= e($settings['addon_text']) ?>"></div>
+        <input name="addon_text" class="form-control" value="<?= e($settings['addon_text']) ?>" aria-label="Free add-on (Day 30)"></div>
       <div class="col-3"><label class="form-label small">SMS from (hour)</label>
-        <input name="quiet_start_hour" type="number" min="0" max="23" class="form-control" value="<?= (int)$settings['quiet_start_hour'] ?>"></div>
+        <input name="quiet_start_hour" type="number" min="0" max="23" class="form-control" value="<?= (int)$settings['quiet_start_hour'] ?>" aria-label="SMS from (hour)"></div>
       <div class="col-3"><label class="form-label small">SMS until (hour)</label>
-        <input name="quiet_end_hour" type="number" min="0" max="23" class="form-control" value="<?= (int)$settings['quiet_end_hour'] ?>"></div>
+        <input name="quiet_end_hour" type="number" min="0" max="23" class="form-control" value="<?= (int)$settings['quiet_end_hour'] ?>" aria-label="SMS until (hour)"></div>
     </div>
     <div class="form-text">SMS only sends between these hours in the customer's local time
       (default 11:00–19:00), at most 1 marketing message per customer per 48 hours across
@@ -60,7 +60,7 @@ double-stamp window. Day 5 and Day 21 run A/B tests; after Day 30 the customer i
   reward 2 stamps early or <?= (int)$settings['discount_percent'] ?>% off. Staff can also redeem at
   <a href="/staff/promo">/staff/promo</a>.</p>
   <form method="get" action="/dashboard/automations/winback" class="d-flex gap-2">
-    <input name="code" class="form-control text-uppercase" placeholder="WB-ABC234" value="<?= e($promoCode) ?>">
+    <input name="code" class="form-control text-uppercase" placeholder="WB-ABC234" value="<?= e($promoCode) ?>" aria-label="WB-ABC234">
     <button class="btn btn-outline-primary">Look up</button>
   </form>
   <?php if ($promoCode !== '' && !$promo): ?>

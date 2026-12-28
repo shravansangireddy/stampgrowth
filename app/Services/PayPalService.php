@@ -278,13 +278,13 @@ class PayPalService
             'total_cycles' => 0, // until cancelled
             'pricing_scheme' => ['fixed_price' => self::moneyValue($regular)],
         ];
-        $name = 'LoyaltyStamp ' . $plan['name'] . ' (' . $interval . ')'
+        $name = 'StampGrowth ' . $plan['name'] . ' (' . $interval . ')'
             . ($trialDays > 0 ? ', ' . $trialDays . '-day free trial' : '')
             . ($coupon ? ', coupon ' . strtoupper((string)$coupon['code']) : '');
         return [
             'product_id' => $productId,
             'name' => substr($name, 0, 127),
-            'description' => substr('LoyaltyStamp ' . $plan['name'] . ' plan, billed ' . $interval
+            'description' => substr('StampGrowth ' . $plan['name'] . ' plan, billed ' . $interval
                 . ' via PayPal (' . self::merchantEmail() . ').', 0, 127),
             'status' => 'ACTIVE',
             'billing_cycles' => $cycles,
@@ -334,7 +334,7 @@ class PayPalService
                 'email_address' => $email,
             ],
             'application_context' => [
-                'brand_name' => 'LoyaltyStamp',
+                'brand_name' => 'StampGrowth',
                 'locale' => 'en-US',
                 'shipping_preference' => 'NO_SHIPPING',
                 'user_action' => 'SUBSCRIBE_NOW',
@@ -369,7 +369,7 @@ class PayPalService
         } catch (\Throwable $e) { /* pre-migration */ }
         if (!empty($row['paypal_product_id'])) return $row['paypal_product_id'];
         $product = self::api('POST', '/v1/catalogs/products', [
-            'name' => 'LoyaltyStamp',
+            'name' => 'StampGrowth',
             'description' => 'Digital stamp-card loyalty platform for local businesses.',
             'type' => 'SERVICE',
             'category' => 'SOFTWARE',
@@ -552,6 +552,7 @@ class PayPalService
             TrialBillingService::recordPaymentMethod($businessId, $subId, 'paypal',
                 'PayPal', null, null, null, null, null, $paypalId);
         } catch (\Throwable $e) { /* pre-migration payment_methods */ }
+        AdminReviewsService::recordPlanChange($businessId, $existing ? (int)$existing['plan_id'] : null, $planId, $interval, 'paypal');
         AuditService::log('subscription.paypal_synced', $businessId, 'subscription', $subId, [
             'paypal_subscription_id' => $paypalId, 'paypal_status' => $paypalStatus,
             'status' => $status, 'trial_ends_at' => $trialEnd,
@@ -767,7 +768,7 @@ class PayPalService
                         'amount' => $mapped['amount'] ?? 0,
                         'currency' => $mapped['currency'] ?: 'USD',
                         'status' => 'paid',
-                        'description' => 'LoyaltyStamp subscription (' . $interval . ') — paid via PayPal',
+                        'description' => 'StampGrowth subscription (' . $interval . ') — paid via PayPal',
                         'period_start' => $paidAt,
                         'period_end' => $periodEnd,
                         'paid_at' => $paidAt,

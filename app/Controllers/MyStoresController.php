@@ -86,6 +86,17 @@ class MyStoresController
             flash('danger', 'Stamps required must be a whole number between 2 and 50.');
             redirect('/my-stores');
         }
+        // Back-resubmit / double-click guard (20261220j): the same owner
+        // creating the same-named store within two minutes is one store,
+        // not two trial stores. A deliberate same-name store later is fine.
+        $recent = DB::one(
+            'SELECT id FROM businesses WHERE owner_id=? AND name=? AND created_at >= DATE_SUB(NOW(), INTERVAL 2 MINUTE) ORDER BY id DESC LIMIT 1',
+            [(int)$user['id'], $name]);
+        if ($recent) {
+            Auth::setActiveBusiness((int)$recent['id']);
+            flash('info', $name . ' was already created — opening it instead of making a duplicate.');
+            redirect('/dashboard/checklist');
+        }
         $slug = slugify($name);
         $base = $slug; $i = 2;
         while (DB::one('SELECT id FROM businesses WHERE slug=?', [$slug])) $slug = $base . '-' . $i++;

@@ -81,6 +81,10 @@ class CampaignService
     {
         $campaign = DB::one('SELECT * FROM campaigns WHERE id=?', [$campaignId]);
         if (!$campaign || $campaign['status'] === 'sent') return 0;
+        // A campaign scheduled before a downgrade to REVIEWS (or LITE) must
+        // not send afterwards (20261220e). It stays scheduled rather than
+        // deleted, so an upgrade finds it where the owner left it.
+        if (!PlanService::hasFeature((int)$campaign['business_id'], 'email_campaigns')) return 0;
         $business = DB::one('SELECT * FROM businesses WHERE id=?', [(int)$campaign['business_id']]);
         $customers = self::segmentCustomers(
             (int)$campaign['business_id'], $campaign['segment'],
