@@ -23,6 +23,8 @@ use App\Controllers\ReviewStarterKitController;
 use App\Controllers\ReviewKitController;
 use App\Controllers\ReviewKitAdminController;
 use App\Controllers\SiteAuditController;
+use App\Controllers\ResellerController;
+use App\Controllers\GapAnalysisController;
 
 $router = new Router();
 
@@ -41,6 +43,10 @@ $router->get('/llms.txt', [HomeController::class, 'llmsTxt']);
 $router->get('/.well-known/mcp/server-card.json', [HomeController::class, 'mcpServerCard']);
 $router->get('/contact', [HomeController::class, 'contact']);
 $router->post('/contact', [HomeController::class, 'contactSubmit']);
+// Reseller / partner program (20261229a)
+$router->get('/reseller-program', [ResellerController::class, 'index']);
+$router->get('/reseller-program/apply', [ResellerController::class, 'apply']);
+$router->post('/reseller-program/apply', [ResellerController::class, 'applySubmit']);
 $router->get('/terms', [HomeController::class, 'terms']);
 $router->get('/privacy', [HomeController::class, 'privacy']);
 $router->get('/sitemap.xml', [HomeController::class, 'sitemap']);
@@ -208,6 +214,11 @@ $router->post('/admin/announcements/{id}/delete', [AdminController::class, 'anno
 $router->get('/admin/email-templates', [AdminController::class, 'emailTemplates']);
 $router->post('/admin/email-templates/{id}', [AdminController::class, 'emailTemplateSave']);
 $router->get('/admin/billing-config', [AdminController::class, 'billingConfig']);
+$router->get('/admin/google-setup', [AdminController::class, 'googleSetup']); // Google & AI setup (20261229a)
+$router->get('/admin/gap-analysis', [GapAnalysisController::class, 'index']); // Gap analysis dashboard (20261229e)
+$router->get('/admin/resellers', [ResellerController::class, 'adminIndex']); // Reseller applications (20261229a)
+$router->get('/admin/resellers/{id}', [ResellerController::class, 'adminView']);
+$router->post('/admin/resellers/{id}', [ResellerController::class, 'adminUpdate']);
 $router->get('/admin/settings', [AdminController::class, 'settings']);
 $router->post('/admin/settings', [AdminController::class, 'settingsSave']);
 $router->get('/admin/logs', [AdminController::class, 'logs']);

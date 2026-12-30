@@ -582,4 +582,53 @@ class AdminController
             'messages' => DB::all('SELECT * FROM contact_messages ORDER BY id DESC LIMIT 100'),
         ], 'layouts/admin');
     }
+
+    /**
+     * Google Business Profile + AI setup status (build 20261229a).
+     *
+     * The operator's one-stop page for "is the Google connection pipeline
+     * ready?" — what .env values are set, what Google approvals are still
+     * pending, how many shops have connected, and what to fix first. No
+     * secrets are shown; only presence/absence booleans.
+     */
+    public function googleSetup(): void
+    {
+        $this->guard();
+
+        // Platform-level configuration status (no values, only booleans).
+        $status = \App\Services\GoogleBusinessService::configuration();
+
+        // AI configuration status.
+        $ai = \App\Services\AiReplyService::isConfigured();
+        $aiModel = trim((string)\App\Core\Env::get('AI_MODEL', ''));
+        $aiBaseUrl = trim((string)\App\Core\Env::get('AI_BASE_URL', ''));
+
+        // APP_KEY crypto readiness — required before any token can be stored.
+        $cryptoReady = \App\Services\CryptoService::keyConfigured();
+
+        // Count connections and listings (fail-soft if migration 014 hasn't run).
+        $connections = 0; $listings = 0; $syncing = 0; $reviews = 0; $migrationOk = true;
+        try {
+            $connections = (int)DB::scalar('SELECT COUNT(*) FROM gbp_connections');
+            $listings = (int)DB::scalar('SELECT COUNT(*) FROM gbp_locations');
+            $syncing = (int)DB::scalar('SELECT COUNT(*) FROM gbp_locations WHERE sync_enabled=1');
+            $reviews = (int)DB::scalar('SELECT COUNT(*) FROM google_reviews');
+        } catch (\Throwable $e) {
+            $migrationOk = false;
+        }
+
+        View::render('admin/google_setup', [
+            'title' => 'Google & AI setup',
+            'status' => $status,
+            'aiConfigured' => $ai,
+            'aiModel' => $aiModel,
+            'aiBaseUrl' => $aiBaseUrl,
+            'cryptoReady' => $cryptoReady,
+            'migrationOk' => $migrationOk,
+            'connections' => $connections,
+            'listings' => $listings,
+            'syncing' => $syncing,
+            'reviews' => $reviews,
+        ], 'layouts/admin');
+    }
 }

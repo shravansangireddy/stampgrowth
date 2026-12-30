@@ -39,6 +39,7 @@ $appName = Env::get('APP_NAME', 'StampGrowth');
           <ul class="dropdown-menu" aria-labelledby="nav-more">
             <li><a class="dropdown-item" href="/google-reviews"<?= (parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH)==='/google-reviews')?' aria-current="page"':'' ?>>Reviews</a></li>
             <li><a class="dropdown-item" href="/review-kits"<?= (parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH)==='/review-kits')?' aria-current="page"':'' ?>>Kits</a></li>
+            <li><a class="dropdown-item" href="/reseller-program">Resellers</a></li>
             <li><a class="dropdown-item" href="/referral-program"<?= (parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH)==='/referral-program')?' aria-current="page"':'' ?>>Referrals</a></li>
             <li><a class="dropdown-item" href="/site-audit"<?= (parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH)==='/site-audit')?' aria-current="page"':'' ?>>Site Audit</a></li>
             <li><a class="dropdown-item" href="/about"<?= (parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH)==='/about')?' aria-current="page"':'' ?>>About</a></li>
