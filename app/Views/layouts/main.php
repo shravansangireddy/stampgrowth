@@ -19,7 +19,7 @@ $appName = Env::get('APP_NAME', 'StampGrowth');
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://www.googletagmanager.com">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<link href="/assets/css/app.css?v=20261228d" rel="stylesheet">
+<link href="/assets/css/app.css?v=20261230a" rel="stylesheet">
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to main content</a>
@@ -135,7 +135,7 @@ $appName = Env::get('APP_NAME', 'StampGrowth');
   </div>
 </footer>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" defer></script>
-<script src="/assets/js/app.js?v=20261228d" defer></script>
-<script src="/assets/js/webmcp.js?v=20261228d" defer></script>
+<script src="/assets/js/app.js?v=20261230a" defer></script>
+<script src="/assets/js/webmcp.js?v=20261230a" defer></script>
 </body>
 </html>

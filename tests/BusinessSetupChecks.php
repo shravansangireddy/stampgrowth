@@ -36,4 +36,4 @@ check('checklist covers website, location details, Google Place ID',
     str_contains($read('app/Services/OnboardingService.php'), "'key' => 'website'")
     && str_contains($read('app/Services/OnboardingService.php'), "'key' => 'location_details'")
     && str_contains($read('app/Services/OnboardingService.php'), "'key' => 'google_place'"));
-check('build bumped to 20261228d', str_contains($read('public/version.json'), '20261228d'));
+check('build bumped to 20261230a', str_contains($read('public/version.json'), '20261230a'));

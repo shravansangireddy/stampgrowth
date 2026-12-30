@@ -2,14 +2,14 @@
 <section class="hero">
   <div class="container py-5 text-center" style="max-width:900px">
     <span class="badge text-bg-info mb-3">StampGrowth Reseller Program</span>
-    <h1 class="display-4 fw-bold">Earn recurring revenue<br>selling tools local shops actually need.</h1>
+    <h1 class="display-4 fw-bold">Sell tools local shops actually need.</h1>
     <p class="lead text-muted mt-3">Sell StampGrowth to cafés, salons, car washes, and local shops in your area.
-    You bring the relationships — we bring the product, the onboarding, and the support.</p>
+    You bring the relationships. This page is application intake: reseller terms are confirmed individually on acceptance.</p>
     <div class="d-flex gap-2 flex-wrap justify-content-center mt-4">
       <a href="/reseller-program/apply" class="btn btn-primary btn-lg">Apply now</a>
       <a href="/pricing" class="btn btn-outline-secondary btn-lg">See what you'd be selling</a>
     </div>
-    <p class="text-muted small mt-3">Currently accepting applications · Reviewed by a person, not a script</p>
+    <p class="text-muted small mt-3">Currently accepting applications</p>
   </div>
 </section>
 
@@ -21,7 +21,7 @@
           <div class="fs-1 mb-2">📱</div>
           <h3 class="h5 fw-bold">Digital stamp cards</h3>
           <p class="text-muted mb-0">No app download. Customers join with a QR scan, collect stamps on their
-          phone, get notified at milestones. $9.99–$79.99/mo per location.</p>
+          phone, get notified at milestones. Plans: LITE $9.99/mo, GROWTH $29.99/mo, PREMIUM $79.99/mo.</p>
         </div>
       </div>
     </div>
@@ -30,8 +30,7 @@
         <div class="card-body p-4">
           <div class="fs-1 mb-2">⭐</div>
           <h3 class="h5 fw-bold">Google review tools</h3>
-          <p class="text-muted mb-0">QR review pages, private feedback, listing monitoring and AI reply drafts.
-          From $24.99/mo standalone or bundled with loyalty.</p>
+          <p class="text-muted mb-0">QR review pages and private feedback today. Listing monitoring and AI reply drafts are waiting on Google approval and are not live yet. REVIEWS plan $24.99/mo.</p>
         </div>
       </div>
     </div>
@@ -39,9 +38,8 @@
       <div class="card h-100 border-0 shadow-sm text-center">
         <div class="card-body p-4">
           <div class="fs-1 mb-2">📦</div>
-          <h3 class="h5 fw-bold">NFC review hardware</h3>
-          <p class="text-muted mb-0">Cards, stands, stickers and plates programmed to each shop's review page.
-          High-margin add-on or first sale that expands into a SaaS plan.</p>
+          <h3 class="h5 fw-bold">NFC review kits</h3>
+          <p class="text-muted mb-0">Cards, stands, stickers and plates for each shop's review page. Kits are order requests, not payments — pricing and fulfilment are confirmed before any payment.</p>
         </div>
       </div>
     </div>
@@ -60,20 +58,18 @@
         </div>
         <div class="d-flex gap-3 align-items-start">
           <div class="flex-shrink-0 rounded-circle bg-primary text-white d-flex align-items-center justify-content-center fw-bold" style="width:40px;height:40px">2</div>
-          <div><strong>Get your referral link.</strong> Once accepted, you get a unique referral code.
-          Every shop that signs up through your link starts with a 44-day free trial (a full month longer than standard),
-          which makes the first conversation easier.</div>
+          <div><strong>Terms confirmed on acceptance.</strong> If accepted, we agree your referral code and terms
+          with you directly. Shops start on the standard 14-day card-upfront trial.</div>
         </div>
         <div class="d-flex gap-3 align-items-start">
           <div class="flex-shrink-0 rounded-circle bg-primary text-white d-flex align-items-center justify-content-center fw-bold" style="width:40px;height:40px">3</div>
-          <div><strong>Earn on every paid conversion.</strong> When a shop you referred makes its first payment,
-          <strong>6 months of that shop's plan price</strong> lands in your account as a credit — automatically,
-          no invoicing. Sell a GROWTH plan at $29.99/mo? That's $179.94. Sell a PREMIUM at $79.99? $479.94.</div>
+          <div><strong>Manual referral code.</strong> Accepted resellers are issued a referral code manually.
+          Any commission or credit terms are confirmed in writing on acceptance — nothing is credited automatically today.</div>
         </div>
         <div class="d-flex gap-3 align-items-start">
           <div class="flex-shrink-0 rounded-circle bg-primary text-white d-flex align-items-center justify-content-center fw-bold" style="width:40px;height:40px">4</div>
-          <div><strong>Track everything.</strong> Your referral dashboard shows clicks, signups, paid conversions
-          and your credit balance. No spreadsheets, no chasing.</div>
+          <div><strong>Reporting by arrangement.</strong> There is no reseller dashboard yet; reporting is
+          agreed with accepted resellers until one is built.</div>
         </div>
       </div>
     </div>
@@ -92,7 +88,7 @@
               <li>You work with local businesses already — POS vendor, web designer, sign maker, merchant services, restaurant supplier</li>
               <li>You have a territory: a city, a region, or a vertical you own</li>
               <li>You can demo the product: QR join, stamp flow, review page</li>
-              <li>You want recurring revenue, not just a one-time commission</li>
+              <li>You want a long-term local-business relationship</li>
             </ul>
           </div></div>
         </div>
@@ -116,9 +112,8 @@
   <div class="row justify-content-center">
     <div class="col-lg-6">
       <h2 class="h3 fw-bold">Ready to apply?</h2>
-      <p class="text-muted">Takes about five minutes. We review every application by hand
-      and get back to you within a few days — sometimes faster.
-      No fee to join, no quota to hit, no exclusivity demanded.</p>
+      <p class="text-muted">Applying is free and creates no obligation. Terms, if accepted, are confirmed
+      with you directly. Questions: <a href="mailto:stampgrowth@gmail.com">stampgrowth@gmail.com</a>.</p>
       <a href="/reseller-program/apply" class="btn btn-primary btn-lg mt-2">Start application</a>
     </div>
   </div>

@@ -168,8 +168,8 @@ class GapAnalysisController
         $verifySid = trim((string)Env::get('TWILIO_VERIFY_SID', ''));
 
         if (!$isDemo) {
-            $state = 'ready';
-            $summary = 'Twilio is in production mode.' . ($verifySid ? ' Verify API enabled for join codes.' : '');
+            $state = 'in_progress';
+            $summary = 'Twilio credentials are set, but the account is trial-limited: SMS only reaches verified numbers until upgraded.' . ($verifySid ? ' Verify API enabled for join codes.' : '');
         } else {
             $state = 'in_progress';
             $summary = 'Twilio is in demo mode (messages queued, not sent). Set TWILIO_SID, TWILIO_TOKEN, and TWILIO_FROM in .env.';
@@ -189,7 +189,7 @@ class GapAnalysisController
             'status' => $state,
             'summary' => $summary,
             'details' => [
-                'Twilio mode' => $isDemo ? 'Demo (not sending)' : 'Production (sending)',
+                'Twilio mode' => $isDemo ? 'Demo (not sending)' : 'Trial-limited (verified numbers only)',
                 'TWILIO_SID' => Env::get('TWILIO_SID') ? 'Set' : 'Missing',
                 'TWILIO_TOKEN' => Env::get('TWILIO_TOKEN') ? 'Set' : 'Missing',
                 'TWILIO_FROM' => Env::get('TWILIO_FROM') ? 'Set' : 'Missing',
@@ -244,7 +244,7 @@ class GapAnalysisController
                 'Stripe payment' => $kitsEnabled ? 'Enabled' : 'Disabled (order requests only)',
                 'Products defined' => (string)$productCount,
                 'Orders placed' => (string)$orderCount,
-                'Public pricing page' => 'Not yet published',
+                'Public pricing page' => 'Live at /review-kits (order requests)',
             ],
             'action_url' => '/admin/review-kit-products',
             'action_label' => 'Manage kit products',
@@ -307,18 +307,18 @@ class GapAnalysisController
         $approvedCount = 0;
         try {
             $applicationCount = (int)DB::scalar('SELECT COUNT(*) FROM reseller_applications');
-            $approvedCount = (int)DB::scalar("SELECT COUNT(*) FROM reseller_applications WHERE status='approved'");
+            $approvedCount = (int)DB::scalar("SELECT COUNT(*) FROM reseller_applications WHERE status='accepted'");
         } catch (\Throwable $e) {}
 
         // Check if reseller routes exist (they do in routes.php)
-        $hasRoutes = true; // Verified by route registration
+        $hasRoutes = true; // Manual status: routes in config/routes.php
 
         if ($hasRoutes && $approvedCount > 0) {
             $state = 'ready';
-            $summary = "Reseller program is live with {$approvedCount} approved reseller(s).";
+            $summary = "Reseller program is live with {$approvedCount} accepted reseller(s).";
         } elseif ($hasRoutes) {
             $state = 'in_progress';
-            $summary = "Reseller program infrastructure exists. {$applicationCount} application(s), {$approvedCount} approved.";
+            $summary = "Reseller program infrastructure exists. {$applicationCount} application(s), {$approvedCount} accepted.";
         } else {
             $state = 'blocked';
             $summary = 'Reseller program not built.';
@@ -334,7 +334,7 @@ class GapAnalysisController
             'details' => [
                 'Public apply page' => $hasRoutes ? '/reseller-program/apply' : 'Missing',
                 'Applications' => (string)$applicationCount,
-                'Approved resellers' => (string)$approvedCount,
+                'Accepted resellers' => (string)$approvedCount,
                 'Admin review' => $hasRoutes ? '/admin/resellers' : 'Missing',
             ],
             'action_url' => '/admin/resellers',
@@ -349,9 +349,9 @@ class GapAnalysisController
      */
     private function checkPublicApiDocs(): array
     {
-        $openApiExists = is_file('C:\Users\M9-F3\Shared\StampGrowth\stampgrowth\docs\openapi.yaml');
-        $apiDocsRoute = true; // /api-docs route exists in routes.php
-        $mcpDocsRoute = true; // /mcp-docs route exists
+        $openApiExists = is_file(__DIR__ . '/../../docs/openapi.yaml');
+        $apiDocsRoute = true; // Manual status
+        $mcpDocsRoute = true; // Manual status
 
         if ($openApiExists && $apiDocsRoute) {
             $state = 'ready';
@@ -417,7 +417,7 @@ class GapAnalysisController
             'details' => [
                 'Stamp cards' => (string)$stampCards,
                 'Campaigns' => (string)$campaigns,
-                'Win-back sequence' => '8-step over 30 days (GROWTH+)',
+                'Win-back sequence' => 'Manual status: 8-step over 30 days (GROWTH+)',
                 'Tiers' => 'Available',
                 'Referral program' => '6 months free / 1 month for them',
                 'Google review requests' => '90-day frequency cap',
@@ -464,8 +464,8 @@ class GapAnalysisController
     private function checkComplianceGuardrails(): array
     {
         // Check if the feedback form shows Google link equally (non-gating)
-        $feedbackFormExists = true; // /feedback/{token} route exists
-        $reviewPageExists = true; // /review/{slug} route exists
+        $feedbackFormExists = true; // Manual status
+        $reviewPageExists = true; // Manual status
 
         $state = 'in_progress';
         $summary = 'Review page and feedback form exist. Verify equal display of Google link + private feedback (no gating). Add dedicated Google policy section to ToS.';
@@ -496,8 +496,8 @@ class GapAnalysisController
      */
     private function checkComparisonPage(): array
     {
-        $compareRoute = true; // /compare and /compare/{slug} routes exist
-        $comparisonData = true; // ComparisonData service exists
+        $compareRoute = true; // Manual status
+        $comparisonData = true; // Manual status
 
         // Count existing comparisons
         $comparisonCount = 0;
@@ -523,7 +523,7 @@ class GapAnalysisController
             'details' => [
                 '/compare route' => $compareRoute ? 'Live' : 'Missing',
                 'ComparisonData service' => $comparisonData ? 'Exists' : 'Missing',
-                'Existing comparisons' => 'Loopy Loyalty, Stamp Me',
+                'Existing comparisons' => 'Manual status: Loopy Loyalty, Stamp Me',
                 'TapFive comparison' => 'Not yet added',
             ],
             'action_url' => '/compare',

@@ -143,10 +143,10 @@ check('js: focus-to-error, visibility toggles, tab arrow keys',
     && str_contains($js, "querySelectorAll('[data-toggle-visibility]')")
     && str_contains($js, "e.key === 'ArrowRight'") && str_contains($js, "e.key === 'Home'"));
 $version = json_decode(file_get_contents(__DIR__ . '/../public/version.json'), true);
-check('build bumped to 20261228d', ($version['build'] ?? '') === '20261228d');
+check('build bumped to 20261230a', ($version['build'] ?? '') === '20261230a');
 foreach (['main', 'admin', 'app', 'staff', 'wallet'] as $layout) {
     $body = file_get_contents(__DIR__ . "/../app/Views/layouts/$layout.php");
-    check("layout $layout cache-busts 20261228d",
-        str_contains($body, 'app.css?v=20261228d') && str_contains($body, 'app.js?v=20261228d')
+    check("layout $layout cache-busts 20261230a",
+        str_contains($body, 'app.css?v=20261230a') && str_contains($body, 'app.js?v=20261230a')
         && !str_contains($body, '20261224a'));
 }

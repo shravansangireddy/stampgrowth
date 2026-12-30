@@ -108,7 +108,7 @@ class ResellerController
             $id = DB::insert('reseller_applications', array_merge($input, $utm, ['status' => 'new']));
         } catch (\Throwable $e) {
             error_log('reseller application failed: ' . $e->getMessage());
-            flash('danger', 'Something went wrong on our side. Please try again, or email partners@stampgrowth.com directly.');
+            flash('danger', 'Something went wrong on our side. Please try again, or email stampgrowth@gmail.com directly.');
             redirect('/reseller-program/apply');
         }
 
