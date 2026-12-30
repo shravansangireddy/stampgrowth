@@ -51,6 +51,85 @@ $clickRate30 = $last30['asks'] > 0 ? round($last30['clicks'] / $last30['asks'] *
 </div>
 
 <div class="row g-3 mt-1">
+  <?php
+  $ins = $insights ?? ['asks_this_month'=>0,'asks_trend'=>0,'clicks_this_month'=>0,'clicks_trend'=>0,'last_7d_asks'=>0,'last_7d_clicks'=>0];
+  $ia = $intel ?? ['avg_rating_30d'=>0,'rating_trend'=>0,'five_star_rate'=>0,'response_rate'=>0,'response_rate_label'=>'0/0','best_day'=>'','best_day_pct'=>0,'peak_month'=>'','peak_month_asks'=>0,'total_feedback'=>0,'review_streak'=>0];
+  ?>
+  <div class="col-6 col-lg-3"><div class="card border-0 shadow-sm h-100"><div class="card-body">
+    <div class="text-muted small">📊 Asks this month</div>
+    <div class="fs-4 fw-bold"><?= (int)$ins['asks_this_month'] ?></div>
+    <div class="small <?= $ins['asks_trend'] >= 0 ? 'text-success' : 'text-danger' ?>">
+      <?= $ins['asks_trend'] >= 0 ? '↗' : '↘' ?> <?= abs($ins['asks_trend']) ?>% vs last month
+    </div>
+  </div></div></div>
+  <div class="col-6 col-lg-3"><div class="card border-0 shadow-sm h-100"><div class="card-body">
+    <div class="text-muted small">👆 Clicks this month</div>
+    <div class="fs-4 fw-bold"><?= (int)$ins['clicks_this_month'] ?></div>
+    <div class="small <?= $ins['clicks_trend'] >= 0 ? 'text-success' : 'text-danger' ?>">
+      <?= $ins['clicks_trend'] >= 0 ? '↗' : '↘' ?> <?= abs($ins['clicks_trend']) ?>% vs last month
+    </div>
+  </div></div></div>
+  <div class="col-6 col-lg-3"><div class="card border-0 shadow-sm h-100"><div class="card-body">
+    <div class="text-muted small">⭐ Avg rating (30d)</div>
+    <div class="fs-4 fw-bold"><?= $ia['avg_rating_30d'] > 0 ? e(number_format($ia['avg_rating_30d'],1)) : '—' ?></div>
+    <div class="small <?= $ia['rating_trend'] >= 0 ? 'text-success' : 'text-danger' ?>">
+      <?= $ia['rating_trend'] != 0 ? ($ia['rating_trend'] > 0 ? '↗ +' : '↘ ') . e(number_format($ia['rating_trend'],1)) . ' from previous' : 'No change' ?>
+    </div>
+  </div></div></div>
+  <div class="col-6 col-lg-3"><div class="card border-0 shadow-sm h-100"><div class="card-body">
+    <div class="text-muted small">🔥 Review streak</div>
+    <div class="fs-4 fw-bold"><?= (int)$ia['review_streak'] ?> days</div>
+    <div class="small text-muted">Consecutive days with activity</div>
+  </div></div></div>
+</div>
+
+<?php if (!empty($lowAlert) && $lowAlert['unanswered'] > 0): ?>
+<div class="row g-3 mt-1">
+  <div class="col-12"><div class="card border-danger shadow-sm"><div class="card-body">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+      <div>
+        <h2 class="h5 fw-bold text-danger mb-1">⚠️ <?= (int)$lowAlert['unanswered'] ?> unanswered low rating<?= $lowAlert['unanswered'] !== 1 ? 's' : '' ?></h2>
+        <p class="mb-1 small">Latest: <?= $lowAlert['latest_at'] ? e(date('M j, g:i a', strtotime($lowAlert['latest_at']))) : 'never' ?> ·
+          <?= (int)$lowAlert['one_star'] ?> at 1★ · <?= $lowAlert['responded_pct'] ?>% responded overall</p>
+        <p class="mb-0 small text-muted">
+          <strong>Silence is a reply — and it's the wrong one.</strong>
+          97% of prospects read your reply before deciding. ~1 in 3 upset reviewers update the score after a good reply.
+          Every day this sits, you're paying for it.
+        </p>
+      </div>
+      <a href="/dashboard/feedback?filter=low" class="btn btn-danger btn-sm">Reply now</a>
+    </div>
+  </div></div></div>
+</div>
+<?php endif; ?>
+
+<?php if ($ia['total_feedback'] > 0 || $ins['asks_this_month'] > 0): ?>
+<div class="row g-3 mt-1">
+  <div class="col-lg-4"><div class="card border-0 shadow-sm h-100"><div class="card-body">
+    <div class="text-muted small">⭐ 5-star rate</div>
+    <div class="fs-3 fw-bold"><?= (int)$ia['five_star_rate'] ?>%</div>
+    <div class="small text-success">Excellent — top tier performance</div>
+  </div></div></div>
+  <div class="col-lg-4"><div class="card border-0 shadow-sm h-100"><div class="card-body">
+    <div class="text-muted small">💬 Response rate</div>
+    <div class="fs-3 fw-bold"><?= (int)$ia['response_rate'] ?>%</div>
+    <div class="small text-muted"><?= e($ia['response_rate_label']) ?> responded</div>
+  </div></div></div>
+  <div class="col-lg-4"><div class="card border-0 shadow-sm h-100"><div class="card-body">
+    <?php if ($ia['best_day']): ?>
+    <div class="text-muted small">📅 Best day for feedback</div>
+    <div class="fs-5 fw-bold"><?= e($ia['best_day']) ?></div>
+    <div class="small text-muted"><?= (int)$ia['best_day_pct'] ?>% of all private notes</div>
+    <?php else: ?>
+    <div class="text-muted small">📅 Peak month</div>
+    <div class="fs-5 fw-bold"><?= e($ia['peak_month'] ?: '—') ?></div>
+    <div class="small text-muted"><?= (int)$ia['peak_month_asks'] ?> asks<?= $ia['peak_month_avg'] > 0 ? ' (avg ' . e(number_format($ia['peak_month_avg'],1)) . '/mo)' : '' ?></div>
+    <?php endif; ?>
+  </div></div></div>
+</div>
+<?php endif; ?>
+
+<div class="row g-3 mt-1">
   <div class="col-lg-6"><div class="card border-0 shadow-sm h-100"><div class="card-body">
     <h2 class="h5 fw-bold">Your review page</h2>
     <?php if (!empty($reviewUrl)): ?>
@@ -108,6 +187,43 @@ $clickRate30 = $last30['asks'] > 0 ? round($last30['clicks'] / $last30['asks'] *
     <?php else: ?><p class="text-muted mb-0">Nothing yet. Notes arrive when someone uses the private option on your review page.</p><?php endif; ?>
   </div></div></div>
 
+  <div class="col-lg-6"><div class="card border-0 shadow-sm h-100"><div class="card-body">
+    <h2 class="h5 fw-bold">Activity over time (30 days)</h2>
+    <?php $cd = $chartData ?? ['labels'=>[],'asks'=>[],'clicks'=>[],'feedback'=>[]]; if (!empty($cd['labels'])): ?>
+    <canvas id="activityChart" height="220"></canvas>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+    <script>
+    (function() {
+      const ctx = document.getElementById('activityChart').getContext('2d');
+      new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: <?= json_encode($cd['labels']) ?>,
+          datasets: [
+            { label: 'Asks', data: <?= json_encode($cd['asks']) ?>, borderColor: '#6366f1', backgroundColor: 'rgba(99,102,241,.1)', fill: true, tension: .3, yAxisID: 'y' },
+            { label: 'Clicks', data: <?= json_encode($cd['clicks']) ?>, borderColor: '#f59e0b', backgroundColor: 'rgba(245,158,11,.1)', fill: true, tension: .3, yAxisID: 'y' },
+            { label: 'Private notes', data: <?= json_encode($cd['feedback']) ?>, borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,.1)', fill: true, tension: .3, yAxisID: 'y1' }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, padding: 14 } } },
+          scales: {
+            y: { type: 'linear', display: true, position: 'left', title: { display: true, text: 'Asks / Clicks' }, beginAtZero: true },
+            y1: { type: 'linear', display: true, position: 'right', title: { display: true, text: 'Private notes' }, beginAtZero: true, grid: { drawOnChartArea: false } }
+          }
+        }
+      });
+    })();
+    </script>
+    <p class="small text-muted mt-2 mb-0">Clicks are opens of your Google review link, not finished reviews. Private notes are what people told you directly.</p>
+    <?php else: ?>
+    <p class="text-muted mb-0">No activity yet. Share your review page and QR code to start seeing data here.</p>
+    <?php endif; ?>
+  </div></div></div>
+</div>
+
+<div class="row g-3 mt-1">
   <div class="col-lg-6"><div class="card border-0 shadow-sm h-100"><div class="card-body">
     <h2 class="h5 fw-bold">Want the stamp card too?</h2>
     <p class="text-muted small">REVIEWS collects and watches reviews, and that's the whole plan. GROWTH adds the

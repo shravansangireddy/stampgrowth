@@ -144,6 +144,10 @@ class DashboardController
             'usage' => PlanService::usage($bid),
             'announcement' => Middleware::announcement(),
             'checklist' => $checklist,
+            'insights' => \App\Services\ReviewInsightsService::velocity($bid),
+            'lowAlert' => \App\Services\ReviewInsightsService::lowRatingAlert($bid),
+            'intel' => \App\Services\ReviewInsightsService::businessIntelligence($bid),
+            'chartData' => \App\Services\ReviewInsightsService::tapsVsReviewsOverTime($bid, 30),
         ], 'layouts/app');
     }
 

@@ -252,7 +252,18 @@ $panels = [
   </div></div>
 
   <div class="card border-0 shadow-sm"><div class="card-body">
-    <h2 class="h5 fw-bold">Private feedback</h2>
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+      <h2 class="h5 fw-bold mb-0">Private feedback</h2>
+      <?php
+      $lowUnanswered = 0;
+      try {
+          $lr = \App\Services\ReviewInsightsService::lowRatingAlert((int)$business['id']);
+          $lowUnanswered = $lr['unanswered'];
+      } catch (\Throwable $e) {}
+      if ($lowUnanswered > 0): ?>
+      <span class="badge text-bg-danger fs-6"><?= $lowUnanswered ?> need<?= $lowUnanswered === 1 ? 's' : '' ?> reply</span>
+      <?php endif; ?>
+    </div>
     <p class="text-muted small">Ratings and comments customers left for you alone, latest first. The comment is
     private at every rating, and leaving one never took the Google option away from them.</p>
     <?php if ($feedback): ?><div class="table-responsive"><table class="table table-sm align-middle mb-0">
@@ -263,7 +274,16 @@ $panels = [
         <td><?= e($f['customer_name'] ?? '—') ?><?php if (!empty($f['location_name'])): ?>
           <br><span class="text-muted small"><?= e($f['location_name']) ?></span><?php endif; ?></td>
         <td class="text-nowrap"><?= str_repeat('★', (int)$f['rating']) ?><?= str_repeat('☆', 5 - (int)$f['rating']) ?>
-          <?php if ((int)$f['rating'] <= 3): ?><span class="badge text-bg-danger">you were alerted</span><?php endif; ?></td>
+          <?php if ((int)$f['rating'] <= 3 && !empty($f['handled_at'])): ?>
+            <span class="badge text-bg-success">handled</span>
+          <?php elseif ((int)$f['rating'] <= 3): ?>
+            <div class="mt-1">
+              <span class="badge text-bg-danger">needs reply</span>
+              <div class="alert alert-danger p-2 mt-1 mb-0 small" style="max-width:280px">
+                <strong>Silence is a reply.</strong> 97% of prospects read your reply before deciding. Every day this sits, you're paying for it.
+              </div>
+            </div>
+          <?php endif; ?></td>
         <td><?= e($f['comment'] ?: '—') ?></td>
         <?php if ($canHandle): ?><td class="text-end text-nowrap">
           <?php if (!empty($f['handled_at'])): ?>
