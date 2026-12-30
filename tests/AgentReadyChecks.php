@@ -137,7 +137,7 @@ check('webmcp actual prices + honesty',
     str_contains($webmcp, '24.99') && str_contains($webmcp, '79.99')
     && str_contains($webmcp, 'demo mode') && str_contains($webmcp, 'Twilio-trial'));
 check('webmcp loaded on public layout cache-busted',
-    str_contains($mainLayout, '/assets/js/webmcp.js?v=20261228d'));
+    str_contains($mainLayout, '/assets/js/webmcp.js?v=20261230a'));
 check('telephone on about/contact/llms/markdown/webmcp, SMS trial honest',
     str_contains($about, 'tel:+17372324091')
     && str_contains($readA('app/Views/marketing/contact.php'), 'tel:+17372324091')
@@ -158,7 +158,7 @@ check('contact form toolname/tooldescription annotation',
     && str_contains($contact, 'tooldescription='));
 
 // --- Build + count unchanged ---
-check('build 20261228d in version.json',
-    str_contains($readA('public/version.json'), '"build": "20261228d"'));
+check('build 20261230a in version.json',
+    str_contains($readA('public/version.json'), '"build": "20261230a"'));
 check('feature count unchanged 86 merchant',
     \App\Services\FeatureCatalog::merchantCount() === 86);

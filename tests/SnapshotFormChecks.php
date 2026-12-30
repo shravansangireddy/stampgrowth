@@ -21,6 +21,6 @@ $mon = $readJ('app/Views/dashboard/review_monitoring.php');
 check('monitoring map form: same top-aligned pattern, no stagger',
     str_contains($mon, 'action="/dashboard/review-monitoring/map" class="row g-3 align-items-start')
     && !str_contains($mon, 'align-items-end'));
-check('build bumped to 20261228d',
-    str_contains($readJ('public/version.json'), '20261228d')
-    && str_contains($readJ('app/Views/layouts/app.php'), '?v=20261228d'));
+check('build bumped to 20261230a',
+    str_contains($readJ('public/version.json'), '20261230a')
+    && str_contains($readJ('app/Views/layouts/app.php'), '?v=20261230a'));

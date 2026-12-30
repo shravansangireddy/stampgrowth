@@ -96,7 +96,7 @@ $pricingSlugs = ['lite', 'growth', 'premium', 'reviews'];
     </div>
   </div>
 </section>
-<script src="/assets/js/ux-demo.js?v=20261228d" defer></script>
+<script src="/assets/js/ux-demo.js?v=20261230a" defer></script>
 
 <section class="container py-5">
   <h2 class="text-center fw-bold mb-4">How it works</h2>
